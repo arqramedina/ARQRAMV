@@ -83,6 +83,8 @@ setInterval(function(){var st=document.getElementById('st');if(st&&st.style.disp
     <label class="row" for="spd">Velocidad al caminar <output id="spdV">1.4 m/s</output></label>
     <input id="spd" type="range" min="0.5" max="4" step="0.1" value="1.4">
     <button class="vr" id="bCad" aria-pressed="false" style="margin-top:12px">Vista CAD (BIM)</button>
+    <div class="seg" style="margin-top:8px" id="qual"><button data-q="0">Calidad ligera</button><button data-q="1">Calidad alta</button></div>
+    <p class="note">Ligera: 1.1 millones de splats, rápida en cualquier equipo. Alta: 3 millones, para computadoras con buena tarjeta de video.</p>
   </section>
   <section id="secP">
     <h2>Puntos 360 (calidad render)</h2>
@@ -131,12 +133,16 @@ import {SparkRenderer, SplatMesh, SplatEdit, SplatEditSdf, SplatEditSdfType, Spl
 // ---- Escena en coordenadas de D5 (metros, Z arriba) → three.js (Y arriba)
 const CENTER = {x:16.5, y:-84.7};                 // centro aproximado de la planta baja
 const START  = {x:18.8, y:-84.8};             // inicio del recorrido: sala
-const BASE = new URL('splat/sog4/', location.href).href;
+// Calidad: ligera (1.1 M splats, carga y movimiento rápidos) por omisión; alta (3 M) con ?hd=1
+const HD = new URLSearchParams(location.search).get('hd') === '1';
+const BASE = new URL(HD ? 'splat/sog4/' : 'splat/sogL/', location.href).href;
 const d5 = (x, y, z) => new THREE.Vector3(x - CENTER.x, z, -(y - CENTER.y));
 const $ = id => document.getElementById(id);
 
 const renderer = new THREE.WebGLRenderer({antialias:false});
-renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1) * 1.5, 3));   // sobremuestreo: más nitidez en bordes y texturas
+// resolución adaptable: arranca en la de la pantalla y baja sola si el equipo no alcanza ~30 cuadros/s
+const PR_MAX = Math.min(devicePixelRatio || 1, HD ? 2 : 1.5); let prNow = PR_MAX;
+renderer.setPixelRatio(prNow);
 renderer.xr.enabled = true;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
@@ -156,7 +162,7 @@ function resize(){ renderer.setSize(innerWidth, innerHeight); camera.aspect = in
 addEventListener('resize', resize); resize();
 
 // ---- Splat (SOG: meta.json + texturas webp, empaquetadas en memoria como .sog para Spark)
-const SOG_BYTES = 3.56e7;
+const SOG_BYTES = HD ? 3.91e7 : 1.51e7;
 const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
 function zipStore(files){            // zip sin compresión (las webp ya vienen comprimidas)
@@ -481,10 +487,17 @@ function stepScan(dt){
 $('bCad').onclick = () => setCad(!cadOn);
 ['hOn','hY','vOn','vP','vAx','vFlip'].forEach(id => $(id).addEventListener('input', () => cadOn && cadClips()));
 
+[...$('qual').children].forEach(b => b.setAttribute('aria-pressed', (b.dataset.q === '1') === HD));
+$('qual').onclick = e => { const q = e.target.dataset.q; if (q === undefined || (q === '1') === HD) return; const u = new URL(location.href); if (q === '1') u.searchParams.set('hd', '1'); else u.searchParams.delete('hd'); location.href = u.href; };
+// resolución adaptable según el tiempo por cuadro
+let ftAvg = 16, ftN = 0;
+function adaptRes(dt){ if (renderer.xr.isPresenting) return; ftAvg = ftAvg * 0.9 + dt * 1000 * 0.1; if (++ftN < 30) return; ftN = 0;
+  let np = prNow; if (ftAvg > 40) np = Math.max(0.5, prNow * 0.8); else if (ftAvg < 22) np = Math.min(PR_MAX, prNow * 1.1);
+  if (Math.abs(np - prNow) > 0.02) { prNow = np; renderer.setPixelRatio(prNow); renderer.setSize(innerWidth, innerHeight); } }
 // ---- Cuadro a cuadro
 const clock = new THREE.Clock(); let n = 0;
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.1);
+  const rawDt = clock.getDelta(); const dt = Math.min(rawDt, 0.1); adaptRes(rawDt);
   // fundido suave del render 360 (0.8 s)
   const pe = $('pano'); fade += ((panoOn ? 1 : 0) - fade) * Math.min(1, dt * 5); if (Math.abs(fade - (panoOn ? 1 : 0)) < 0.01) fade = panoOn ? 1 : 0;
   pe.style.opacity = fade.toFixed(3); if (!panoOn && fade === 0) pe.style.display = 'none';

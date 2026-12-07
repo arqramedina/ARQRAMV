@@ -60,7 +60,9 @@ addEventListener('unhandledrejection',function(e){var s=document.getElementById(
     <div class="seg" id="look"><button data-v="white" aria-pressed="true">Blanca</button><button data-v="cad" aria-pressed="false">CAD</button></div>
     <div class="seg" id="cams" style="margin-top:6px"><button data-c="walk">Recorrer</button><button data-c="persp">3D</button><button data-c="top">Planta</button><button data-c="N">Alz. N</button><button data-c="S">Alz. S</button><button data-c="E">Alz. E</button><button data-c="O">Alz. O</button></div>
     <div class="seg" id="lvl" style="margin-top:6px;display:none"><button data-l="0">Ir a planta baja</button><button data-l="1">Ir a primer nivel</button></div>
-    <div id="storeys"></div>
+    <h2 style="margin:12px 0 6px">Nivel</h2>
+    <div class="seg" id="lvlView"><button data-v="all" aria-pressed="true">Completo</button><button data-v="pb" aria-pressed="false">Planta baja</button><button data-v="pn" aria-pressed="false">Primer nivel</button></div>
+    <p class="note">Cada nivel se muestra como planta cortada a 1.25 m sobre su piso, con el edificio completo calculando las sombras.</p>
   </details>
   <details class="sec" open>
     <summary>Cortes</summary>
@@ -167,9 +169,6 @@ startView();
 $('st').style.display = 'none';
 
 // niveles
-const storeys = [...new Set(meshes.map(m => m.userData.storey))];
-$('storeys').innerHTML = storeys.map((s, i) => `<label class="chk"><input type="checkbox" data-s="${i}" checked> ${s === '?' ? 'Sin nivel' : s.charAt(0) + s.slice(1).toLowerCase()}</label>`).join('');
-$('storeys').onchange = e => { const s = storeys[+e.target.dataset.s]; meshes.forEach(m => { if (m.userData.storey === s) m.userData.hidden = !e.target.checked; }); applyLook(); };
 
 // ---------- Estilos de vista
 let look = 'white';
@@ -200,7 +199,7 @@ function setCam(c) {
   if (c === 'persp') { camera = persp; orbit.object = persp; orbit.enableRotate = true; startView(); }
   else {
     camera = ortho; orbit.object = ortho; orbit.enableRotate = false; ortho.zoom = 1;
-    const d = R * 3, t = new THREE.Vector3(0, c === 'top' ? 0 : size.y / 2, 0);
+    const d = R * 3, t = new THREE.Vector3(hc.x, c === 'top' ? 0 : size.y / 2, hc.z);
     // alzado N = se mira la fachada norte desde el norte; planta con el norte arriba
     const dirs = {top: [0, d, d * 0.002], N: [0, size.y / 2, -d], S: [0, size.y / 2, d], E: [d, size.y / 2, 0], O: [-d, size.y / 2, 0]};
     const v = new THREE.Vector3(...dirs[c]).applyAxisAngle(new THREE.Vector3(0, 1, 0), northRot());
@@ -210,7 +209,7 @@ function setCam(c) {
   }
   orbit.update();
 }
-function resizeOrtho() { const a = innerWidth / innerHeight, h = R * 1.15; ortho.left = -h * a; ortho.right = h * a; ortho.top = h; ortho.bottom = -h; ortho.updateProjectionMatrix(); }
+function resizeOrtho() { const a = innerWidth / innerHeight, hs = hb.getSize(new THREE.Vector3()), h = Math.max(hs.x / a, hs.z) * 0.62 + 1.5; ortho.left = -h * a; ortho.right = h * a; ortho.top = h; ortho.bottom = -h; ortho.updateProjectionMatrix(); }
 $('cams').onclick = e => e.target.dataset.c && setCam(e.target.dataset.c);
 
 // ---------- UTM → geográficas (WGS84)
@@ -336,7 +335,14 @@ cvs.addEventListener('dblclick', e => { const h = pick(e); if (!h) return;
   if (walking) { const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
     if (n.y > 0.6) { wp.set(h.point.x, 0, h.point.z); wFloor = h.point.y; } }
   else { orbit.target.copy(h.point); orbit.update(); } });
-$('lvl').onclick = e => { const l = e.target.dataset.l; if (l === undefined) return; wFloor = l === '1' ? 3.0 : 0; };
+$('lvl').onclick = e => { const l = e.target.dataset.l; if (l === undefined) return; wFloor = l === '1' ? LV.pn : LV.pb; };
+// Ver por nivel: planta cortada sobre el piso de cada nivel (pisos terminados del IFC: PB 0.00 m, PN 3.35 m)
+const LV = {pb: 0, pn: 3.35}, CUT = 1.25;
+$('lvlView').onclick = e => { const v = e.target.dataset.v; if (!v) return;
+  [...$('lvlView').children].forEach(b => b.setAttribute('aria-pressed', b === e.target));
+  if (v === 'all') { $('hOn').checked = false; }
+  else { $('hOn').checked = true; if (walking) { wFloor = LV[v]; $('hY').value = CUT; } else $('hY').value = LV[v] + CUT; }
+  updCuts(); };
 function walkStep(dt){
   const v = 1.6 * (wKeys.has('shift') ? 2.5 : 1) * dt;
   if (wKeys.has('w') || wKeys.has('arrowup')) wMove(v, 0); if (wKeys.has('s') || wKeys.has('arrowdown')) wMove(-v, 0);
