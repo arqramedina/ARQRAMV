@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estudio solar</title>
+<style>
+/* VOICE: herramienta técnica de despacho; el modelo BIM manda.
+   IDEA: mesa de asoleamiento: modelo, sol, norte y cortes.
+   COLOUR/TYPE: igual que la maqueta: nogal, arena, latón; Jost. */
+:root{--sand:#efe5d6;--brass:#c99a5b;--glass:rgba(24,17,12,.76);--line:rgba(239,229,214,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0d0906;overflow:hidden;font:14px/1.4 Jost,system-ui,sans-serif;color:var(--sand)}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+button,select,input{font:inherit;color:inherit}
+#st{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font-size:13px;color:rgba(239,229,214,.75)}
+.panel{position:fixed;right:max(12px,1.5vw);top:max(12px,1.5vw);width:min(300px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px}
+.panel h2{margin:0 0 8px;font-size:13px;font-weight:600;color:rgba(239,229,214,.7)}
+.panel details.sec+details.sec{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.panel summary{cursor:pointer;font-size:13px;font-weight:600;color:rgba(239,229,214,.8);min-height:28px;display:flex;align-items:center}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-height:36px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.3);cursor:pointer;font-size:13px;white-space:nowrap;padding:0 6px}
+.seg button[aria-pressed=true]{background:var(--brass);border-color:var(--brass);color:#1c130c;font-weight:600}
+label.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0 2px;font-size:13px}
+label.row output{color:var(--brass);font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--brass);height:26px}
+input[type=date],input[type=number]{width:100%;height:34px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.35);padding:0 8px;color-scheme:dark}
+.chk{display:flex;align-items:center;gap:8px;min-height:30px;font-size:13px;cursor:pointer}
+.chk input{width:17px;height:17px;accent-color:var(--brass)}
+select{width:100%;height:34px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.35);padding:0 8px}
+.note{margin:6px 0 0;font-size:12px;color:rgba(239,229,214,.62)}
+.sun{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:12px;margin-top:8px}
+.sun b{color:var(--brass);font-weight:600;font-variant-numeric:tabular-nums}
+#cams{display:grid;grid-template-columns:repeat(4,1fr)}
+#cams button[data-c=walk]{grid-column:span 2}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.help{position:fixed;left:max(12px,1.5vw);bottom:max(12px,1.5vw);max-width:min(560px,calc(100vw - 340px));padding:8px 12px;border-radius:12px;background:var(--glass);border:1px solid var(--line);font-size:12px;color:rgba(239,229,214,.8)}
+#compass{position:fixed;left:max(12px,1.5vw);top:max(76px,6vw);width:64px;height:64px;pointer-events:none}
+.pmin{position:fixed;right:max(18px,calc(1.5vw + 6px));top:max(18px,calc(1.5vw + 6px));z-index:5;width:30px;height:30px;border-radius:999px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--sand);cursor:pointer;font-size:16px;line-height:1}
+.panel.min{display:none}
+.pmin.min{width:auto;padding:0 14px;height:40px;background:var(--glass);font-size:13px}
+@media(max-width:700px){.pmin{top:auto;bottom:calc(50vh + 20px)}.pmin.min{bottom:12px}.panel{top:auto;bottom:12px;max-height:50vh}.help{display:none}}
+</style>
+<script>
+addEventListener('error',function(e){var s=document.getElementById('st');if(s){s.style.display='block';s.textContent='Error: '+(e.message||'recurso no cargado')}},true);
+addEventListener('unhandledrejection',function(e){var s=document.getElementById('st');if(s){s.style.display='block';s.textContent='Error: '+(e.reason&&e.reason.message||e.reason)}});
+</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="st">Cargando modelo BIM…</div>
+<svg id="compass" viewBox="-32 -32 64 64" aria-label="Norte"><g id="cg"><circle r="27" fill="rgba(24,17,12,.7)" stroke="rgba(239,229,214,.35)"/><path d="M0-24 L7 4 L0 0 L-7 4Z" fill="#c99a5b"/><path d="M0 24 L7 4 L0 0 L-7 4Z" fill="rgba(239,229,214,.35)"/><text y="-13" text-anchor="middle" font-size="9" fill="#efe5d6" font-weight="700" transform="translate(0,-12)">N</text></g></svg>
+
+<button class="pmin" id="pMin" aria-expanded="true" title="Minimizar panel">–</button>
+<div class="panel" id="panel">
+  <details class="sec" open>
+    <summary>Vista</summary>
+    <div class="seg" id="look"><button data-v="white" aria-pressed="true">Blanca</button><button data-v="cad" aria-pressed="false">CAD</button></div>
+    <div class="seg" id="cams" style="margin-top:6px"><button data-c="walk">Recorrer</button><button data-c="persp">3D</button><button data-c="top">Planta</button><button data-c="N">Alz. N</button><button data-c="S">Alz. S</button><button data-c="E">Alz. E</button><button data-c="O">Alz. O</button></div>
+    <div class="seg" id="lvl" style="margin-top:6px;display:none"><button data-l="0">Ir a planta baja</button><button data-l="1">Ir a primer nivel</button></div>
+    <div id="storeys"></div>
+  </details>
+  <details class="sec" open>
+    <summary>Cortes</summary>
+    <label class="chk"><input type="checkbox" id="hOn"> Corte de planta</label>
+    <label class="row" for="hY">Altura sobre el piso <output id="hYV">1.20 m</output></label>
+    <input type="range" id="hY" min="-0.3" max="8" step="0.05" value="1.2">
+    <label class="chk"><input type="checkbox" id="vOn"> Corte de sección</label>
+    <select id="vAx"><option value="x">Longitudinal (corta en X)</option><option value="z">Transversal (corta en Y)</option></select>
+    <label class="row" for="vP">Posición <output id="vPV">0.0 m</output></label>
+    <input type="range" id="vP" min="-30" max="30" step="0.05" value="0">
+    <label class="chk"><input type="checkbox" id="vFlip"> Invertir lado</label>
+    <p class="note">Los cortes y los niveles ocultos solo se dejan de ver: sus sombras siguen calculándose con el edificio completo.</p>
+  </details>
+  <details class="sec" open>
+    <summary>Ubicación y norte</summary>
+    <div class="grid2"><label>Este (m)<input type="number" id="ue" value="361053.93" step="0.01"></label><label>Norte (m)<input type="number" id="un" value="2269995.51" step="0.01"></label></div>
+    <p class="note" id="ll">UTM 14Q</p>
+    <label class="chk"><input type="checkbox" id="tn"> Usar norte verdadero (convergencia <span id="cv">–</span>)</label>
+  </details>
+  <details class="sec" open>
+    <summary>Sol · Corregidora, Qro.</summary>
+    <label class="row" for="date">Fecha</label>
+    <input type="date" id="date">
+    <div class="seg" style="margin-top:6px"><button id="pW">21 dic</button><button id="pEq">20 mar</button><button id="pS">21 jun</button></div>
+    <label class="row" for="hr">Hora (UTC−6) <output id="hrV">12:00</output></label>
+    <input type="range" id="hr" min="5" max="20" step="0.0833" value="12">
+    <div class="seg"><button id="play" aria-pressed="false">▶ Animar día</button></div>
+    <label class="chk"><input type="checkbox" id="path" checked> Mostrar trayectoria del sol</label>
+    <div class="sun"><span>Altura</span><b id="sAlt">–</b><span>Azimut</span><b id="sAz">–</b><span>Amanecer</span><b id="sRise">–</b><span>Atardecer</span><b id="sSet">–</b></div>
+  </details>
+</div>
+<div class="help" id="help"><b>Estudio solar:</b> arrastra para girar · rueda para acercar · clic derecho para desplazar. Sombras calculadas para la fecha y hora elegidas.</div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const $ = id => document.getElementById(id);
+
+// ---------- Escena
+const renderer = new THREE.WebGLRenderer({antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.localClippingEnabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const BG = {mat: 0xcfd8de, white: 0xe9e6e1, cad: 0xffffff};
+scene.background = new THREE.Color(BG.white);
+const persp = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 2000);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -500, 500);
+let camera = persp;
+const orbit = new OrbitControls(persp, renderer.domElement); orbit.enableDamping = true;
+orbit.zoomToCursor = true; orbit.minDistance = 0.2; orbit.screenSpacePanning = true; persp.near = 0.03; persp.updateProjectionMatrix();
+const hemi = new THREE.HemisphereLight(0xdfe8f0, 0x8a7a66, 0.9); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.2); sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+
+// ---------- Cortes
+const hPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.2);
+const vPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
+let clips = [];
+
+// ---------- Modelo (IFC → JSON). IFC: X este, Y norte, Z arriba → three: (x, z, -y)
+const root = new THREE.Group(); scene.add(root);
+const meshes = [];
+const dec = (b64, T) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new T(u.buffer); };
+const data = await (await fetch(new URL('solar/model.json', location.href))).json();
+const box = new THREE.Box3();
+for (const g of data.groups) {
+  const p = dec(g.pos, Float32Array), idx = dec(g.idx, Uint32Array);
+  const q = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 3) { q[i] = p[i]; q[i + 1] = p[i + 2]; q[i + 2] = -p[i + 1]; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(q, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeVertexNormals(); geo.computeBoundingBox(); box.union(geo.boundingBox);
+  const glass = g.opacity < 0.95 || g.cls === 'IfcWindow' && g.opacity < 1;
+  const col = new THREE.Color().setRGB(...g.color, THREE.SRGBColorSpace);
+  const mat = new THREE.MeshStandardMaterial({color: col, roughness: 0.85, metalness: 0, transparent: glass, opacity: glass ? Math.max(0.25, g.opacity) : 1, side: glass ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide, depthWrite: !glass});
+  const m = new THREE.Mesh(geo, mat); m.castShadow = !glass; m.receiveShadow = true;
+  // relleno del corte (poché): caras traseras visibles a través del plano
+  const cap = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: 0x3a2f27, side: THREE.BackSide}));
+  cap.visible = false;
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({color: 0x1a1a1a}));
+  edges.visible = false;
+  m.userData = {col, glass, storey: g.storey || '?', cls: g.cls, cap, edges};
+  root.add(m, cap, edges); meshes.push(m);
+}
+const ctr = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+root.position.set(-ctr.x, 0, -ctr.z);  // z=0 del IFC = nivel de piso terminado
+const R = Math.max(size.x, size.z) * 0.75 + 4;
+// terreno
+const ground = new THREE.Mesh(new THREE.CircleGeometry(R * 2.2, 96), new THREE.MeshStandardMaterial({color: 0xb9ad98, roughness: 1}));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.36; ground.receiveShadow = true; scene.add(ground);
+const sc = sun.shadow.camera; sc.left = sc.bottom = -R * 1.3; sc.right = sc.top = R * 1.3; sc.near = 1; sc.far = R * 8; sc.updateProjectionMatrix();
+$('vP').min = (-size.x / 2 - 1).toFixed(1); $('vP').max = (size.x / 2 + 1).toFixed(1);
+// casa (sin el terreno): caja de los elementos del primer nivel y azoteas
+const hb = new THREE.Box3(); meshes.forEach(m => { if (m.userData.storey !== 'PLANTA BAJA' && m.userData.storey !== '?') { m.geometry.computeBoundingBox(); hb.union(m.geometry.boundingBox.clone().translate(root.position)); } });
+if (hb.isEmpty()) hb.copy(box).translate(root.position);
+const hc = hb.getCenter(new THREE.Vector3());
+function startView(){ // a 3 m de la esquina de la casa, por encima de las bardas, mirando la casa
+  const d = 3 / Math.SQRT2; persp.position.set(hb.max.x + d, 4.5, hb.max.z + d); orbit.target.set(hc.x, 3, hc.z); orbit.update(); }
+startView();
+$('st').style.display = 'none';
+
+// niveles
+const storeys = [...new Set(meshes.map(m => m.userData.storey))];
+$('storeys').innerHTML = storeys.map((s, i) => `<label class="chk"><input type="checkbox" data-s="${i}" checked> ${s === '?' ? 'Sin nivel' : s.charAt(0) + s.slice(1).toLowerCase()}</label>`).join('');
+$('storeys').onchange = e => { const s = storeys[+e.target.dataset.s]; meshes.forEach(m => { if (m.userData.storey === s) m.userData.hidden = !e.target.checked; }); applyLook(); };
+
+// ---------- Estilos de vista
+let look = 'white';
+function applyLook() {
+  scene.background.setHex(BG[look]);
+  for (const m of meshes) {
+    const u = m.userData, mt = m.material;
+    if (look === 'mat') { mt.color.copy(u.col); mt.opacity = u.glass ? Math.max(0.25, mt.opacity) : 1; }
+    else mt.color.setHex(u.glass ? 0xbfd3dc : 0xf2f0ec);
+    // CAD: superficies planas casi blancas, líneas negras; las sombras del sol se conservan como tono gris
+    mt.emissive.setHex(look === 'cad' ? (u.glass ? 0x6f8790 : 0x8a8a8a) : 0x000000); mt.roughness = look === 'cad' ? 1 : 0.85;
+    // nivel oculto: no se dibuja, pero sigue proyectando sombra (pasa por el mapa de sombras)
+    mt.colorWrite = !u.hidden; mt.depthWrite = !u.hidden && !u.glass;
+    u.edges.visible = !u.hidden && look !== 'mat';
+    u.edges.material.color.setHex(look === 'cad' ? 0x111111 : 0x6b625a);
+    u.cap.visible = !u.hidden && clips.length > 0 && !u.glass;
+    u.cap.material.color.setHex(look === 'cad' ? 0x222222 : look === 'white' ? 0x8c847b : 0x3a2f27);
+  }
+  hemi.intensity = look === 'cad' ? 0.5 : 0.65; sun.intensity = look === 'cad' ? 1.6 : 3.2;
+}
+$('look').onclick = e => { const v = e.target.dataset.v; if (!v) return; look = v; [...$('look').children].forEach(b => b.setAttribute('aria-pressed', b === e.target)); applyLook(); updSun(); };
+
+// ---------- Cámaras
+function setCam(c) {
+  walking = c === 'walk'; orbit.enabled = !walking; $('lvl').style.display = walking ? 'flex' : 'none';
+  $('help').innerHTML = walking ? '<b>Recorrer:</b> arrastra para mirar · W A S D o flechas para caminar · rueda adelante/atrás · Q/E o clic derecho arrastrando para subir/bajar · doble clic en el piso para ir ahí · Shift más rápido' : '<b>Estudio solar:</b> arrastra para girar · rueda para acercar (hacia el cursor) · clic derecho para desplazar · doble clic para centrar ahí.';
+  if (walking) { camera = persp; wp.set(0, 0, 0); wFloor = 0; wEye = 1.6; wYaw = 0; wPitch = 0; return; }
+  if (c === 'persp') { camera = persp; orbit.object = persp; orbit.enableRotate = true; startView(); }
+  else {
+    camera = ortho; orbit.object = ortho; orbit.enableRotate = false; ortho.zoom = 1;
+    const d = R * 3, t = new THREE.Vector3(0, c === 'top' ? 0 : size.y / 2, 0);
+    // alzado N = se mira la fachada norte desde el norte; planta con el norte arriba
+    const dirs = {top: [0, d, d * 0.002], N: [0, size.y / 2, -d], S: [0, size.y / 2, d], E: [d, size.y / 2, 0], O: [-d, size.y / 2, 0]};
+    const v = new THREE.Vector3(...dirs[c]).applyAxisAngle(new THREE.Vector3(0, 1, 0), northRot());
+    if (c === 'top') v.y = d;
+    ortho.position.copy(v).add(t);
+    orbit.target.copy(t); resizeOrtho();
+  }
+  orbit.update();
+}
+function resizeOrtho() { const a = innerWidth / innerHeight, h = R * 1.15; ortho.left = -h * a; ortho.right = h * a; ortho.top = h; ortho.bottom = -h; ortho.updateProjectionMatrix(); }
+$('cams').onclick = e => e.target.dataset.c && setCam(e.target.dataset.c);
+
+// ---------- UTM → geográficas (WGS84)
+function utmToLatLon(E, N, zone) {
+  const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+  const x = E - 500000, M = N / k0, mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 ** 2 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu) + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+  const C1 = ep2 * Math.cos(p1) ** 2, T1 = Math.tan(p1) ** 2, N1 = a / Math.sqrt(1 - e2 * Math.sin(p1) ** 2), R1 = a * (1 - e2) / (1 - e2 * Math.sin(p1) ** 2) ** 1.5, D = x / (N1 * k0);
+  const lat = p1 - (N1 * Math.tan(p1) / R1) * (D ** 2 / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 ** 2 - 9 * ep2) * D ** 4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 ** 2 - 252 * ep2 - 3 * C1 ** 2) * D ** 6 / 720);
+  const dl = (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 ** 2 + 8 * ep2 + 24 * T1 ** 2) * D ** 5 / 120) / Math.cos(p1);
+  const conv = Math.atan(Math.tan(dl) * Math.sin(p1));
+  return {lat: lat * 180 / Math.PI, lon: (zone - 1) * 6 - 177 + dl * 180 / Math.PI, conv: conv * 180 / Math.PI};
+}
+let geo = utmToLatLon(+$('ue').value, +$('un').value, 14);
+function updGeo() { geo = utmToLatLon(+$('ue').value, +$('un').value, 14); $('ll').textContent = `UTM 14Q → ${geo.lat.toFixed(5)}°, ${geo.lon.toFixed(5)}°`; $('cv').textContent = geo.conv.toFixed(2) + '°'; updSun(); }
+
+// ---------- Posición solar (NOAA)
+function solar(date, lat, lon) {
+  const jd = date.getTime() / 86400000 + 2440587.5, T = (jd - 2451545) / 36525, rad = Math.PI / 180;
+  const L0 = (280.46646 + T * (36000.76983 + T * 0.0003032)) % 360, M = 357.52911 + T * (35999.05029 - 0.0001537 * T);
+  const e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+  const C = Math.sin(M * rad) * (1.914602 - T * (0.004817 + 0.000014 * T)) + Math.sin(2 * M * rad) * (0.019993 - 0.000101 * T) + Math.sin(3 * M * rad) * 0.000289;
+  const lam = L0 + C - 0.00569 - 0.00478 * Math.sin((125.04 - 1934.136 * T) * rad);
+  const eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60, eps = eps0 + 0.00256 * Math.cos((125.04 - 1934.136 * T) * rad);
+  const dec = Math.asin(Math.sin(eps * rad) * Math.sin(lam * rad));
+  const y = Math.tan(eps * rad / 2) ** 2;
+  const eqt = 4 / rad * (y * Math.sin(2 * L0 * rad) - 2 * e * Math.sin(M * rad) + 4 * e * y * Math.sin(M * rad) * Math.cos(2 * L0 * rad) - 0.5 * y * y * Math.sin(4 * L0 * rad) - 1.25 * e * e * Math.sin(2 * M * rad));
+  const utcMin = date.getUTCHours() * 60 + date.getUTCMinutes() + date.getUTCSeconds() / 60;
+  let ha = ((utcMin + eqt + 4 * lon) / 4) - 180; if (ha < -180) ha += 360;
+  const la = lat * rad, cz = Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha * rad);
+  const zen = Math.acos(Math.max(-1, Math.min(1, cz)));
+  let az = Math.acos(Math.max(-1, Math.min(1, (Math.sin(la) * Math.cos(zen) - Math.sin(dec)) / (Math.cos(la) * Math.sin(zen)))));
+  az = ha > 0 ? (az / rad + 180) % 360 : (540 - az / rad) % 360;
+  // amanecer/atardecer (minutos locales UTC−6)
+  const cosH = (Math.cos(90.833 * rad) - Math.sin(la) * Math.sin(dec)) / (Math.cos(la) * Math.cos(dec));
+  const H = Math.acos(Math.max(-1, Math.min(1, cosH))) / rad, noon = 720 - 4 * lon - eqt - 360;
+  return {alt: 90 - zen / rad, az, rise: noon - 4 * H, set: noon + 4 * H};
+}
+const fmt = m => { m = (m + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0').replace('60', '59'); };
+function northRot() { return ($('tn').checked ? -geo.conv : 0) * Math.PI / 180; }   // norte real del IFC (Y = norte)
+function sunVec(alt, az) { // azimut desde el norte, horario; norte = −Z girado
+  const a = alt * Math.PI / 180, z = az * Math.PI / 180;
+  return new THREE.Vector3(Math.sin(z) * Math.cos(a), Math.sin(a), -Math.cos(z) * Math.cos(a)).applyAxisAngle(new THREE.Vector3(0, 1, 0), northRot());
+}
+function dateAt(h) { const [Y, Mo, D] = $('date').value.split('-').map(Number); return new Date(Date.UTC(Y, Mo - 1, D, 0, 0, 0) + (h + 6) * 3600000); }
+const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({color: 0xd8902f, dashSize: 0.6, gapSize: 0.35}));
+const sunBall = new THREE.Mesh(new THREE.SphereGeometry(R * 0.035, 16, 12), new THREE.MeshBasicMaterial({color: 0xffc04d}));
+scene.add(pathLine, sunBall);
+function updPath() {
+  const pts = [];
+  for (let h = 4; h <= 21; h += 0.1) { const s = solar(dateAt(h), geo.lat, geo.lon); if (s.alt > -1) pts.push(sunVec(s.alt, s.az).multiplyScalar(R * 1.05)); }
+  pathLine.geometry.dispose(); pathLine.geometry = new THREE.BufferGeometry().setFromPoints(pts); pathLine.computeLineDistances();
+  pathLine.visible = $('path').checked;
+}
+function updSun() {
+  const h = +$('hr').value; $('hrV').textContent = fmt(h * 60);
+  const s = solar(dateAt(h), geo.lat, geo.lon);
+  $('sAlt').textContent = s.alt.toFixed(1) + '°'; $('sAz').textContent = s.az.toFixed(1) + '°';
+  $('sRise').textContent = fmt(s.rise); $('sSet').textContent = fmt(s.set);
+  const v = sunVec(s.alt, s.az);
+  sun.position.copy(v).multiplyScalar(R * 4); sun.target.position.set(0, 0, 0);
+  sunBall.position.copy(v).multiplyScalar(R * 1.05); sunBall.visible = s.alt > 0 && $('path').checked;
+  const up = Math.max(0, Math.min(1, s.alt / 15));
+  sun.intensity = (look === 'cad' ? 1.6 : 3.2) * up; sun.color.setHSL(0.09, 0.9, 0.55 + 0.4 * up);
+  updPath();
+}
+const today = new Date(); $('date').value = today.toISOString().slice(0, 10);
+const y0 = today.getFullYear();
+$('pW').onclick = () => { $('date').value = `${y0}-12-21`; updSun(); };
+$('pEq').onclick = () => { $('date').value = `${y0}-03-20`; updSun(); };
+$('pS').onclick = () => { $('date').value = `${y0}-06-21`; updSun(); };
+['date', 'hr', 'path'].forEach(id => $(id).addEventListener('input', updSun));
+['ue', 'un'].forEach(id => $(id).addEventListener('change', updGeo));
+$('tn').addEventListener('change', updSun);
+let playing = false;
+$('play').onclick = () => { playing = !playing; $('play').setAttribute('aria-pressed', playing); $('play').textContent = playing ? '❚❚ Pausar' : '▶ Animar día'; };
+
+// ---------- Cortes UI
+function updCuts() {
+  clips = [];
+  if ($('hOn').checked) { hPlane.constant = +$('hY').value; clips.push(hPlane); }
+  if ($('vOn').checked) {
+    const s = $('vFlip').checked ? -1 : 1, p = +$('vP').value;
+    if ($('vAx').value === 'x') vPlane.normal.set(-s, 0, 0); else vPlane.normal.set(0, 0, -s);
+    vPlane.constant = s * p;
+  }
+  if ($('vOn').checked) clips.push(vPlane);
+  $('hYV').textContent = (+$('hY').value).toFixed(2) + ' m'; $('vPV').textContent = (+$('vP').value).toFixed(1) + ' m';
+  for (const m of meshes) { m.material.clippingPlanes = clips; m.material.clipShadows = false; /* sombras siempre del edificio completo */ m.userData.cap.material.clippingPlanes = clips; m.userData.edges.material.clippingPlanes = clips; m.material.needsUpdate = true; }
+  applyLook();
+}
+['hOn', 'hY', 'vOn', 'vAx', 'vP', 'vFlip'].forEach(id => $(id).addEventListener('input', updCuts));
+// la altura del corte es relativa al piso del modelo (root desplazado al nivel 0)
+hPlane.constant = 1.2;
+
+$('pMin').onclick = () => { const m = $('panel').classList.toggle('min'); $('pMin').classList.toggle('min', m); $('pMin').textContent = m ? 'Panel ☰' : '–'; $('pMin').setAttribute('aria-expanded', !m); };
+updGeo(); updCuts();
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); persp.aspect = innerWidth / innerHeight; persp.updateProjectionMatrix(); resizeOrtho(); });
+const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _n = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+function compass() {
+  camera.getWorldDirection(_f); _u.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  const g = _f.clone().add(_u); g.y = 0; if (g.lengthSq() < 1e-8) return; g.normalize();
+  _n.set(0, 0, -1).applyAxisAngle(Y, northRot());
+  const ang = Math.atan2(g.clone().cross(_n).y, g.dot(_n)) * 180 / Math.PI;
+  $('cg').setAttribute('transform', `rotate(${-ang})`);
+}
+// ---------- Recorrido interior en primera persona
+let walking = false, wYaw = 0, wPitch = 0, wEye = 1.6, wFloor = 0, wDrag = null; const wp = new THREE.Vector3(), wKeys = new Set();
+const cvs = renderer.domElement, rc = new THREE.Raycaster();
+cvs.addEventListener('contextmenu', e => e.preventDefault());
+cvs.addEventListener('pointerdown', e => { if (!walking) return; wDrag = {x: e.clientX, y: e.clientY, b: e.button}; cvs.setPointerCapture(e.pointerId); });
+cvs.addEventListener('pointermove', e => { if (!walking || !wDrag) return; const dx = e.clientX - wDrag.x, dy = e.clientY - wDrag.y;
+  if (wDrag.b === 2) wEye = Math.max(0.3, Math.min(8, wEye - dy * 0.01)); else { wYaw -= dx * 0.004; wPitch = Math.max(-1.4, Math.min(1.4, wPitch - dy * 0.004)); }
+  wDrag.x = e.clientX; wDrag.y = e.clientY; });
+cvs.addEventListener('pointerup', () => wDrag = null);
+cvs.addEventListener('wheel', e => { if (!walking) return; e.preventDefault(); wMove(-Math.sign(e.deltaY) * 0.6, 0); }, {passive: false});
+addEventListener('keydown', e => { if (/INPUT|SELECT/.test(e.target.tagName)) return; const k = e.key.toLowerCase(); if (walking && k.startsWith('arrow')) e.preventDefault(); wKeys.add(k); });
+addEventListener('keyup', e => wKeys.delete(e.key.toLowerCase())); addEventListener('blur', () => wKeys.clear());
+function wMove(f, sd){ wp.x += -Math.sin(wYaw) * f + Math.cos(wYaw) * sd; wp.z += -Math.cos(wYaw) * f - Math.sin(wYaw) * sd; }
+const pick = e => { rc.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera); return rc.intersectObjects(meshes.filter(m => !m.userData.hidden).concat([ground]), false)[0]; };
+cvs.addEventListener('dblclick', e => { const h = pick(e); if (!h) return;
+  if (walking) { const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+    if (n.y > 0.6) { wp.set(h.point.x, 0, h.point.z); wFloor = h.point.y; } }
+  else { orbit.target.copy(h.point); orbit.update(); } });
+$('lvl').onclick = e => { const l = e.target.dataset.l; if (l === undefined) return; wFloor = l === '1' ? 3.0 : 0; };
+function walkStep(dt){
+  const v = 1.6 * (wKeys.has('shift') ? 2.5 : 1) * dt;
+  if (wKeys.has('w') || wKeys.has('arrowup')) wMove(v, 0); if (wKeys.has('s') || wKeys.has('arrowdown')) wMove(-v, 0);
+  if (wKeys.has('a') || wKeys.has('arrowleft')) wMove(0, -v); if (wKeys.has('d') || wKeys.has('arrowright')) wMove(0, v);
+  if (wKeys.has('e')) wEye = Math.min(8, wEye + dt); if (wKeys.has('q')) wEye = Math.max(0.3, wEye - dt);
+  persp.position.set(wp.x, wFloor + wEye, wp.z); persp.rotation.set(wPitch, wYaw, 0, 'YXZ');
+}
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (playing) { let h = +$('hr').value + dt * 0.8; if (h > 20) h = 5; $('hr').value = h; updSun(); }
+  if (walking) walkStep(dt); else orbit.update();
+  if ($('hOn').checked) hPlane.constant = (walking ? wFloor : 0) + +$('hY').value;   // el corte sigue al nivel donde caminas
+  compass(); renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

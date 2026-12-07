@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recorrido 360 · Planta baja</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sereno, de galería; la arquitectura habla, la interfaz se retira.
+   IDEA: un visor de recorrido como cédula de museo: panorama a sangre, ficha discreta.
+   PICTURE: el panorama 360 ocupa toda la pantalla; puntos de salto como discos de latón.
+   COLOUR and TYPE: arena de los pisos, nogal de la mesa, latón de la lámpara; Jost.
+   LAYOUT: ficha arriba-izquierda, tira de espacios abajo, controles abajo-derecha. */
+:root{color-scheme:dark;--sand:#efe5d6;--walnut:#2a1d15;--brass:#c99a5b;--glass:rgba(24,17,12,.62);--line:rgba(239,229,214,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#120c08;color:var(--sand);font:15px/1.5 Jost,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0;touch-action:none;cursor:grab}
+#stage.drag{cursor:grabbing}#stage.edit{cursor:crosshair}
+#stage canvas{display:block;width:100%;height:100%}
+#veil{position:fixed;inset:0;background:#120c08;opacity:1;pointer-events:none;transition:opacity .45s ease}
+#veil.off{opacity:0}
+#load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font-size:13px;letter-spacing:.02em;color:rgba(239,229,214,.75)}
+</style>
+<div id="stage" aria-label="Panorama 360, arrastra para mirar alrededor"></div>
+<div id="veil"></div>
+<div id="load">Cargando panorama…</div>
+
+<style>
+#iso{position:fixed;inset:0;z-index:5;background:#0d0906;display:grid;place-items:center;overflow:auto;transition:opacity .5s ease}
+#iso.hide{opacity:0;pointer-events:none}
+.iwrap{position:relative;width:min(100vw,calc(100vh*1.9367));aspect-ratio:4096/2115}
+.iwrap img{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
+.iwrap::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 52% 50%,transparent 55%,rgba(13,9,6,.92) 100%),linear-gradient(160deg,rgba(13,9,6,.85) 0,transparent 26%)}
+.ihead{position:fixed;left:max(16px,2vw);top:max(16px,2vw);z-index:6;max-width:360px}
+.ihead small{display:block;font-size:13px;color:rgba(239,229,214,.72)}
+.ihead h1{margin:2px 0 6px;font-size:clamp(26px,3.4vw,40px);line-height:1.05;font-weight:500;text-wrap:balance}
+.ihead p{margin:0;font-size:14px;color:rgba(239,229,214,.8)}
+.pt{position:absolute;z-index:2;width:44px;height:44px;margin:-22px 0 0 -22px;border:0;padding:0;background:none;display:grid;place-items:center;touch-action:none}
+.pt b{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;color:#1c130c;background:radial-gradient(circle at 35% 30%,#f3d39f,var(--brass) 60%,#8a6331);box-shadow:0 0 0 5px rgba(201,154,91,.3),0 6px 16px rgba(0,0,0,.5);animation:pulse 2.4s ease-in-out infinite}
+.pt span{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);width:150px;border-radius:10px;overflow:hidden;background:var(--glass);border:1px solid var(--line);opacity:0;transition:.2s;pointer-events:none;text-align:left}
+.pt span img{display:block;width:100%;height:84px;object-fit:cover}
+.pt span em{display:block;padding:5px 9px;font-style:normal;font-size:13px}
+.pt:hover span,.pt:focus-visible span{opacity:1}
+.edit-on .pt{cursor:move}.edit-on .pt b{background:radial-gradient(circle,#ffb4a2,#d0573c)}
+.ihint{position:fixed;right:max(16px,2vw);bottom:max(16px,2vw);z-index:6;font-size:13px;padding:8px 12px;border-radius:999px;background:var(--glass);border:1px solid var(--line);display:none}
+.edit-on .ihint{display:block}
+.tools button[hidden]{display:none}
+.on-iso .card,.on-iso #hots,.on-iso .thumbs,.on-iso #bRot,.on-iso #bPlan{display:none}
+.on-iso .strip{background:none;pointer-events:none;z-index:7}.on-iso .tools{pointer-events:auto;position:relative;z-index:7}
+@media(max-aspect-ratio:1/1){#iso{place-items:center start}.iwrap{width:calc(100vh*1.5)}.ihead p{display:none}}
+</style>
+<div id="iso"><div class="iwrap" id="iwrap"><img src="panos/PB_ISO.jpg" alt="Planta baja en isom&eacute;trico con corte horizontal"><div id="pts"></div></div></div>
+<div class="ihead" id="ihead"><small>Residencia &middot; Planta baja</small><button class="mbtn" id="bMaq">3D GS</button> <button class="mbtn" id="bSol">Estudio solar</button></div>
+<style>
+.mbtn{margin-top:12px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--brass);background:rgba(13,9,6,.55);color:var(--sand);font-weight:500}
+.mbtn:hover{background:var(--brass);color:#1c130c}
+#maq,#sol{position:fixed;inset:0;z-index:9;background:#0d0906;display:none}
+#maq.on,#sol.on{display:block}
+#maq iframe,#sol iframe{border:0;width:100%;height:100%;display:block}
+#maq .mbar,#sol .mbar{position:fixed;left:max(16px,2vw);top:max(16px,2vw);display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:calc(100vw - 32px)}
+#maq .mbar button,#sol .mbar button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:var(--sand)}
+#maq .mbar span,#sol .mbar span{font-size:13px;color:rgba(239,229,214,.75);padding:6px 12px;border-radius:999px;background:var(--glass)}
+</style>
+<div id="sol"><div class="mbar"><button id="bSolX">&larr; Volver a la planta</button><span>Modelo BIM de Archicad &middot; asoleamiento real.</span></div></div>
+<div id="maq"><div class="mbar"><button id="bMaqX">&larr; Volver a la planta</button><span>D5-RAMV-GS. Arrastra para girar, rueda para acercar.</span></div></div>
+<div class="ihint">Modo edici&oacute;n: arrastra los discos a su lugar en la planta.</div>
+
+<style>
+.card{position:fixed;left:max(16px,2vw);top:max(16px,2vw);max-width:340px;padding:16px 18px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px}
+.card small{display:block;font-size:13px;color:rgba(239,229,214,.7)}
+.card h1{margin:2px 0 4px;font-size:28px;line-height:1.08;font-weight:500;text-wrap:balance}
+.card p{margin:0;font-size:14px;color:rgba(239,229,214,.82)}
+.sample{margin-top:8px!important;font-size:13px!important;color:rgba(239,229,214,.55)!important}
+</style>
+<div class="card">
+  <small>Residencia · Planta baja</small>
+  <h1 id="title">Sala</h1>
+  <p id="desc">Arrastra para mirar alrededor. Toca un disco de latón para pasar a otro espacio.</p>
+  <button class="cbtn" id="bCmp" aria-pressed="false">Comparar versiones</button>
+  <p class="sample">Nombres de espacios provisionales; edítalos cuando quieras.</p>
+</div>
+
+<style>
+.hs{position:fixed;left:0;top:0;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:0;background:none;padding:0;display:grid;place-items:center;transition:transform .2s}
+.hs::before{content:"";width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f3d39f,var(--brass) 55%,#8a6331);box-shadow:0 0 0 6px rgba(201,154,91,.28),0 6px 18px rgba(0,0,0,.45);animation:pulse 2.4s ease-in-out infinite}
+.hs:hover{transform:scale(1.12)}
+.hs span{position:absolute;top:58px;white-space:nowrap;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--glass);border:1px solid var(--line);opacity:0;transform:translateY(-4px);transition:.2s;pointer-events:none}
+.hs:hover span,.hs:focus-visible span{opacity:1;transform:none}
+.edit-on .hs span{opacity:1;transform:none}
+.edit-on .hs::before{background:radial-gradient(circle,#ffb4a2,#d0573c)}
+@keyframes pulse{50%{box-shadow:0 0 0 12px rgba(201,154,91,.08),0 6px 18px rgba(0,0,0,.45)}}
+</style>
+<div id="hots"></div>
+<style>
+#split{position:fixed;top:0;bottom:0;left:50%;width:44px;margin-left:-22px;display:none;touch-action:none;cursor:ew-resize}
+.cmp #split{display:block}
+#split::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:var(--sand);box-shadow:0 0 12px rgba(0,0,0,.5)}
+#split i{position:absolute;left:2px;top:50%;width:40px;height:40px;margin-top:-20px;border-radius:50%;background:var(--sand);color:#1c130c;display:grid;place-items:center;font-style:normal;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.lab{position:fixed;top:50%;margin-top:34px;font-size:13px;padding:4px 10px;border-radius:999px;background:var(--glass);border:1px solid var(--line);white-space:nowrap;display:none;pointer-events:none}
+.cmp .lab{display:block}
+#labA{transform:translateX(calc(-100% - 14px))}#labB{transform:translateX(14px)}
+.cbtn{margin-top:10px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--brass);background:none;color:var(--brass);font-weight:500;display:none}
+.has-ab .cbtn{display:inline-block}
+.cmp .cbtn{background:var(--brass);color:#1c130c}
+</style>
+<div id="split" role="slider" aria-label="Divisi&oacute;n del comparador" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"><i>&#8596;</i></div>
+<div class="lab" id="labA"></div><div class="lab" id="labB"></div>
+
+<style>
+.strip{position:fixed;left:0;right:0;bottom:0;padding:14px max(16px,2vw) max(16px,env(safe-area-inset-bottom));display:flex;gap:12px;align-items:flex-end;background:linear-gradient(transparent,rgba(18,12,8,.75))}
+.thumbs{flex:1;display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:2px;scrollbar-width:none}
+.thumbs button{flex:none;scroll-snap-align:start;width:132px;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--walnut);text-align:left;opacity:.72;transition:.2s}
+.thumbs button[aria-current=true]{opacity:1;border-color:var(--brass);box-shadow:0 0 0 1px var(--brass)}
+.thumbs button:hover{opacity:1}
+.thumbs img{display:block;width:100%;height:76px;object-fit:cover}
+.thumbs b{display:block;padding:5px 9px 6px;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tools{display:flex;gap:8px;flex:none}
+.tools button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--glass);display:grid;place-items:center}
+.tools button[aria-pressed=true]{border-color:var(--brass);color:var(--brass)}
+.tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:600px){.card{right:16px;max-width:none;padding:12px 14px}.card h1{font-size:22px}.card p:not(.sample){display:none}.strip{flex-direction:column;align-items:stretch}.tools{justify-content:flex-end}.thumbs button{width:110px}.thumbs img{height:62px}}
+</style>
+<div class="strip">
+  <div class="thumbs" id="thumbs" role="tablist" aria-label="Espacios"></div>
+  <div class="tools">
+    <button id="bPlan" title="Ver planta"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
+    <button id="bRot" aria-pressed="false" title="Giro automático"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg></button>
+    <button id="bEdit" aria-pressed="false" title="Editar puntos de salto"><svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="3"/><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/></svg></button>
+    <button id="bVR" title="Entrar a realidad virtual" hidden><svg viewBox="0 0 24 24"><path d="M3 8h18v9h-6l-2-3h-2l-2 3H3z"/><circle cx="7.5" cy="12" r="1.5"/><circle cx="16.5" cy="12" r="1.5"/></svg></button>
+    <button id="bFull" title="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</div>
+
+<style>
+.panel{z-index:8;position:fixed;right:max(16px,2vw);top:max(16px,2vw);width:min(320px,calc(100vw - 32px));padding:16px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;display:none}
+.edit-on .panel{display:block}
+.panel h2{margin:0 0 6px;font-size:17px;font-weight:600}
+.panel p{margin:0 0 10px;font-size:13px;color:rgba(239,229,214,.78)}
+.panel label{display:block;font-size:13px;margin:8px 0 4px}
+.panel input,.panel select{width:100%;height:40px;font:16px Jost,sans-serif;color:var(--sand);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.row button{flex:1;min-height:40px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.3);padding:0 10px}
+.row button.primary{background:var(--brass);color:#1c130c;border-color:var(--brass);font-weight:600}
+#msg{min-height:18px;font-size:13px;color:var(--brass);margin-top:8px}
+@media(max-width:600px){.panel{top:auto;bottom:190px}}
+</style>
+<div class="panel" id="panel" aria-live="polite">
+  <h2>Editar recorrido</h2>
+  <p>Toca el panorama para poner un punto de salto. Toca un punto rojo para borrarlo.</p>
+  <label for="iName">Nombre de este espacio</label>
+  <input id="iName">
+  <div id="abEdit" hidden><label for="iLa">Etiqueta versi&oacute;n A</label><input id="iLa"><label for="iLb">Etiqueta versi&oacute;n B</label><input id="iLb"></div>
+  <label for="iTarget">Los puntos nuevos llevan a</label>
+  <select id="iTarget"></select>
+  <div class="row"><button id="bCopy" class="primary">Copiar configuración</button><button id="bReset">Restaurar</button></div>
+  <div id="msg"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const DEFAULT=[
+ {id:'PB_V1',iso:{x:0.475,y:0.345},name:'Sala',desc:'Sala de doble altura con muro de piedra iluminado y vista al comedor.',lon:0,hs:[{to:'PB_V5',lon:8,lat:-6},{to:'PB_V2',lon:-14,lat:-4}]},
+ {id:'PB_V2',iso:{x:0.625,y:0.57},name:'Comedor entre vitrinas',desc:'Mesa de nogal bajo plafón de duela, entre las dos vitrinas curvas.',lon:0,ab:{a:'PB_V2_A',b:'PB_V2_B',la:'Versión A',lb:'Versión B'},hs:[{to:'PB_V1',lon:-14,lat:-6},{to:'PB_V4',lon:-64,lat:-8},{to:'PB_V6',lon:44,lat:-6}]},
+ {id:'PB_V3',iso:{x:0.45,y:0.47},name:'Sala desde la terraza',desc:'Vista de la sala, la cocina y el comedor desde el acceso a la terraza.',lon:0,hs:[{to:'PB_V1',lon:-50,lat:-10},{to:'PB_V6',lon:18,lat:-6},{to:'PB_V2',lon:62,lat:-8}]},
+ {id:'PB_V4',iso:{x:0.53,y:0.56},name:'Comedor y terraza',desc:'El comedor abierto a la terraza cubierta y al jardín.',lon:0,hs:[{to:'PB_V2',lon:10,lat:-8},{to:'PB_V5',lon:-28,lat:-6}]},
+ {id:'PB_V5',iso:{x:0.53,y:0.43},name:'Entre sala y comedor',desc:'Punto de paso con la cancelería de la terraza a la izquierda.',lon:0,hs:[{to:'PB_V1',lon:-18,lat:-6},{to:'PB_V2',lon:100,lat:-10},{to:'PB_V4',lon:-136,lat:-8}]},
+ {id:'PB_V6',iso:{x:0.565,y:0.36},name:'Hacia la cocina',desc:'Isla de mármol al fondo; el comedor y la sala a los lados.',lon:0,hs:[{to:'PB_V2',lon:44,lat:-8},{to:'PB_V1',lon:-150,lat:-8},{to:'PB_V3',lon:135,lat:-8}]},
+ {id:'COC_V1',iso:{x:0.6,y:0.42},name:'Cocina desde el arco',desc:'Bajo el arco entre comedor y cocina: la isla de mármol al frente, el comedor a los lados.',lon:0,hs:[{to:'COC_V2',lon:2,lat:-5},{to:'COC_V3',lon:28,lat:-6},{to:'PB_V6',lon:-120,lat:-8}]},
+ {id:'COC_V2',iso:{x:0.66,y:0.27},name:'Cocina junto al patio',desc:'Desde el extremo de la isla: cocina al fondo, patio a la izquierda y el arco hacia el comedor y la sala.',lon:0,hs:[{to:'COC_V1',lon:48,lat:-6},{to:'COC_V3',lon:-12,lat:-6}]},
+ {id:'COC_V3',iso:{x:0.62,y:0.33},name:'Cocina entre isla y alacena',desc:'Entre la isla y los muebles de cocina, con vista al comedor, la sala y el patio.',lon:0,hs:[{to:'COC_V1',lon:-62,lat:-8},{to:'COC_V2',lon:22,lat:-6}]}
+];
+const KEY='visor360-pb-v1';
+let tour;try{tour=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!Array.isArray(tour)||!tour.length)tour=JSON.parse(JSON.stringify(DEFAULT));
+DEFAULT.forEach(d=>{const t=tour.find(x=>x.id===d.id);if(!t){tour.push(JSON.parse(JSON.stringify(d)));return}if(d.ab&&!t.ab)t.ab=JSON.parse(JSON.stringify(d.ab));if(d.iso&&!t.iso)t.iso={...d.iso}});
+tour=tour.filter(t=>DEFAULT.some(d=>d.id===t.id));tour.forEach(t=>{t.hs=(t.hs||[]).filter(h=>DEFAULT.some(d=>d.id===h.to))});
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(tour))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const stage=$('stage'),veil=$('veil'),hots=$('hots');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.xr.enabled=true;
+stage.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(75,1,1,1100);
+const geo=new THREE.SphereGeometry(500,96,64);geo.scale(-1,1,1);
+const mat=new THREE.ShaderMaterial({uniforms:{mapA:{value:null},mapB:{value:null},split:{value:2},res:{value:new THREE.Vector2(1,1)}},
+ vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+ fragmentShader:'uniform sampler2D mapA;uniform sampler2D mapB;uniform float split;uniform vec2 res;varying vec2 vUv;void main(){vec4 a=texture2D(mapA,vUv);vec4 b=texture2D(mapB,vUv);gl_FragColor=(gl_FragCoord.x/res.x<split)?a:b;}'});
+const U=mat.uniforms;let cmp=false,sx=.5;
+const mesh=new THREE.Mesh(geo,mat);mesh.rotation.y=-Math.PI/2;scene.add(mesh);
+const loader=new THREE.TextureLoader();const cache={};
+
+let lon=0,lat=0,fov=75,cur=null,auto=false,edit=false;
+const D=Math.PI/180;
+const dir=(lo,la)=>new THREE.Vector3(Math.cos(la*D)*Math.sin(lo*D),Math.sin(la*D),-Math.cos(la*D)*Math.cos(lo*D));
+
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.getDrawingBufferSize(U.res.value)}
+addEventListener('resize',resize);resize();
+
+function getTex(id){return cache[id]||(cache[id]=new Promise((ok,ko)=>loader.load('panos/'+id+'.jpg',t=>{t.anisotropy=renderer.capabilities.getMaxAnisotropy();ok(t)},undefined,ko)))}
+
+function thumbs(){
+  $('thumbs').innerHTML=tour.map(p=>`<button role="tab" data-id="${esc(p.id)}" aria-current="${cur&&p.id===cur.id}"><img src="panos/${esc(p.id)}_t.jpg" alt=""><b>${esc(p.name)}</b></button>`).join('');
+  $('iTarget').innerHTML=tour.filter(p=>!cur||p.id!==cur.id).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+}
+function drawHots(){vrHots();
+  hots.innerHTML=cur.hs.map((h,i)=>{const t=tour.find(p=>p.id===h.to);return `<button class="hs" data-i="${i}" aria-label="Ir a ${esc(t?t.name:h.to)}"><span>${edit?'Borrar · ':''}${esc(t?t.name:h.to)}</span></button>`}).join('');
+}
+async function go(id,keepLook){
+  const p=tour.find(x=>x.id===id);if(!p)return;
+  veil.classList.remove('off');fadeT=1;
+  await new Promise(r=>setTimeout(r,reduce?0:420));
+  setCmp(false);try{const t=await getTex(id);U.mapA.value=t;U.mapB.value=t;U.split.value=2}catch(e){$('load').textContent='No se pudo cargar '+id;return}
+  cur=p;$('load').style.display='none';
+  if(!keepLook){lon=p.lon||0;lat=0}
+  $('title').textContent=p.name;$('desc').textContent=p.desc||'';$('iName').value=p.name;document.body.classList.toggle('has-ab',!!p.ab);$('abEdit').hidden=!p.ab;if(p.ab){$('iLa').value=p.ab.la;$('iLb').value=p.ab.lb}
+  thumbs();drawHots();
+  if(location.hash.slice(1)!==id)history.replaceState(null,'','#'+id);showIso(false);
+  veil.classList.add('off');fadeT=0;
+  tour.forEach(x=>{if(cur.hs.some(h=>h.to===x.id))getTex(x.id)});
+}
+
+// mirar alrededor
+let down=null,moved=false;
+stage.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,lon,lat};moved=false;stage.setPointerCapture(e.pointerId);stage.classList.add('drag');auto=false;$('bRot').setAttribute('aria-pressed','false')});
+stage.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.abs(dx)+Math.abs(dy)>4)moved=true;const k=fov/innerHeight;lon=down.lon-dx*k;lat=Math.max(-85,Math.min(85,down.lat+dy*k))});
+stage.addEventListener('pointerup',e=>{stage.classList.remove('drag');if(down&&!moved&&edit)addHot(e);down=null});
+stage.addEventListener('wheel',e=>{e.preventDefault();fov=Math.max(35,Math.min(95,fov+e.deltaY*.04));camera.fov=fov;camera.updateProjectionMatrix()},{passive:false});
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;if(e.key==='ArrowLeft')lon-=5;if(e.key==='ArrowRight')lon+=5;if(e.key==='ArrowUp')lat=Math.min(85,lat+5);if(e.key==='ArrowDown')lat=Math.max(-85,lat-5)});
+
+function addHot(e){
+  const ray=new THREE.Raycaster(),v=new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+  ray.setFromCamera(v,camera);const d=ray.ray.direction;
+  const la=Math.asin(d.y)/D,lo=Math.atan2(d.x,-d.z)/D;
+  const to=$('iTarget').value;if(!to)return;
+  cur.hs.push({to,lon:+lo.toFixed(1),lat:+la.toFixed(1)});save();drawHots();msg('Punto agregado.');
+}
+hots.addEventListener('click',e=>{const b=e.target.closest('.hs');if(!b)return;const h=cur.hs[+b.dataset.i];
+  if(edit){cur.hs.splice(+b.dataset.i,1);save();drawHots();msg('Punto borrado.')}else go(h.to)});
+$('thumbs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.id)});
+
+// herramientas
+$('bRot').onclick=()=>{auto=!auto;$('bRot').setAttribute('aria-pressed',auto)};
+$('bEdit').onclick=()=>{edit=!edit;$('bEdit').setAttribute('aria-pressed',edit);document.body.classList.toggle('edit-on',edit);stage.classList.toggle('edit',edit);drawHots()};
+$('bFull').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}};
+$('iName').addEventListener('input',e=>{if(!cur)return;cur.name=e.target.value||cur.id;$('title').textContent=cur.name;save();thumbs();drawPts()});
+function msg(t){$('msg').textContent=t;clearTimeout(msg.t);msg.t=setTimeout(()=>$('msg').textContent='',2600)}
+$('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(tour,null,1));msg('Configuración copiada. Pégala en el chat para dejarla fija.')}catch(e){msg('No se pudo copiar en este navegador.')}};
+$('bReset').onclick=()=>{tour=JSON.parse(JSON.stringify(DEFAULT));save();drawPts();if(cur)go(cur.id,true);msg('Recorrido restaurado.')};
+
+// planta isometrica
+function showIso(on){document.body.classList.toggle('on-iso',on);$('iso').classList.toggle('hide',!on);$('ihead').style.display=on?'':'none';if(on){setCmp(false);if(location.hash!=='#planta')history.replaceState(null,'','#planta');$('load').style.display='none'}}
+function drawPts(){
+  $('pts').innerHTML=tour.filter(p=>p.iso).map(p=>{const n=esc((p.id.startsWith('COC')?'C':'')+p.id.replace(/\D+/g,''));return `<button class="pt" data-id="${esc(p.id)}" style="left:${p.iso.x*100}%;top:${p.iso.y*100}%" aria-label="Entrar a ${esc(p.name)}"><b>${n}</b><span><img src="panos/${esc(p.id)}_t.jpg" alt=""><em>${esc(p.name)}</em></span></button>`}).join('');
+}
+let pd=null;
+$('pts').addEventListener('pointerdown',e=>{const b=e.target.closest('.pt');if(!b||!edit)return;e.preventDefault();pd=b;b.setPointerCapture(e.pointerId)});
+$('pts').addEventListener('pointermove',e=>{if(!pd)return;const r=$('iwrap').getBoundingClientRect();const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));pd.style.left=x*100+'%';pd.style.top=y*100+'%';const p=tour.find(t=>t.id===pd.dataset.id);p.iso={x:+x.toFixed(4),y:+y.toFixed(4)}});
+$('pts').addEventListener('pointerup',()=>{if(pd){save();pd=null}});
+$('pts').addEventListener('click',e=>{const b=e.target.closest('.pt');if(b&&!edit)go(b.dataset.id)});
+$('bPlan').onclick=()=>showIso(true);
+$('bMaq').onclick=()=>{const m=$('maq');if(!m.querySelector('iframe')){const f=document.createElement('iframe');f.src='maqueta.html';f.title='3D GS';m.appendChild(f)}m.classList.add('on')};
+$('bMaqX').onclick=()=>$('maq').classList.remove('on');
+$('bSol').onclick=()=>{const m=$('sol');if(!m.querySelector('iframe')){const f=document.createElement('iframe');f.src='solar.html';f.title='Estudio solar';m.appendChild(f)}m.classList.add('on')};
+$('bSolX').onclick=()=>$('sol').classList.remove('on');
+
+// comparador A/B
+async function setCmp(on){
+  if(on&&!(cur&&cur.ab))on=false;
+  cmp=on;document.body.classList.toggle('cmp',on);$('bCmp').setAttribute('aria-pressed',on);
+  if(!cur)return;
+  if(on){$('bCmp').textContent='Cargando…';
+    try{const [a,b]=await Promise.all([getTex(cur.ab.a),getTex(cur.ab.b)]);if(!cmp)return;U.mapA.value=a;U.mapB.value=b;U.split.value=sx}catch(e){msg('No se pudo cargar el comparador.')}
+    $('bCmp').textContent='Salir del comparador';labels();
+  }else{$('bCmp').textContent='Comparar versiones';const t=await getTex(cur.id);if(!cmp){U.mapA.value=t;U.mapB.value=t;U.split.value=2}}
+}
+function labels(){if(!cur||!cur.ab)return;$('labA').textContent=cur.ab.la;$('labB').textContent=cur.ab.lb;place()}
+function place(){const x=sx*innerWidth;$('split').style.left=x+'px';$('labA').style.left=x+'px';$('labB').style.left=x+'px';$('split').setAttribute('aria-valuenow',Math.round(sx*100));if(cmp)U.split.value=sx}
+$('bCmp').onclick=()=>setCmp(!cmp);
+let sd=false;const sp=$('split');
+sp.addEventListener('pointerdown',e=>{e.stopPropagation();sd=true;sp.setPointerCapture(e.pointerId)});
+sp.addEventListener('pointermove',e=>{if(!sd)return;sx=Math.max(.02,Math.min(.98,e.clientX/innerWidth));place()});
+sp.addEventListener('pointerup',()=>{sd=false});
+sp.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();e.stopPropagation();sx=Math.max(.02,Math.min(.98,sx+(e.key==='ArrowLeft'?-.03:.03)));place()}});
+addEventListener('resize',place);
+['iLa','iLb'].forEach((k,i)=>$(k).addEventListener('input',e=>{if(!cur||!cur.ab)return;cur.ab[i?'lb':'la']=e.target.value;save();labels()}));
+
+// dibujo
+const look=new THREE.Vector3(),tmp=new THREE.Vector3();
+// realidad virtual (WebXR): los 360 a escala real en lentes como Meta Quest
+const vrGroup=new THREE.Group();scene.add(vrGroup);
+const fadeMesh=new THREE.Mesh(new THREE.SphereGeometry(2,24,16),new THREE.MeshBasicMaterial({color:0x120c08,side:THREE.BackSide,transparent:true,opacity:0,depthTest:false}));
+fadeMesh.renderOrder=10;scene.add(fadeMesh);let fadeT=0;
+function discTex(label){
+  const c=document.createElement('canvas');c.width=512;c.height=640;const g=c.getContext('2d');
+  const gr=g.createRadialGradient(220,200,20,256,256,150);gr.addColorStop(0,'#f3d39f');gr.addColorStop(.6,'#c99a5b');gr.addColorStop(1,'#8a6331');
+  g.fillStyle='rgba(201,154,91,.3)';g.beginPath();g.arc(256,256,190,0,7);g.fill();
+  g.fillStyle=gr;g.beginPath();g.arc(256,256,150,0,7);g.fill();
+  g.fillStyle='rgba(24,17,12,.75)';const w=Math.min(500,g.measureText?40+label.length*30:400);g.font='500 54px Jost, sans-serif';
+  const tw=Math.min(500,g.measureText(label).width+60);g.beginPath();g.roundRect?g.roundRect(256-tw/2,500,tw,90,45):g.rect(256-tw/2,500,tw,90);g.fill();
+  g.fillStyle='#efe5d6';g.textAlign='center';g.textBaseline='middle';g.fillText(label,256,546,480);
+  const t=new THREE.CanvasTexture(c);return t;
+}
+function vrHots(){
+  while(vrGroup.children.length){const m=vrGroup.children.pop();m.material.map.dispose();m.material.dispose();m.geometry.dispose()}
+  if(!cur)return;
+  cur.hs.forEach((h,i)=>{const t=tour.find(p=>p.id===h.to);
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,2),new THREE.MeshBasicMaterial({map:discTex(t?t.name:h.to),transparent:true,depthTest:false}));
+    m.position.copy(dir(h.lon,Math.max(-35,h.lat))).multiplyScalar(9);m.lookAt(0,m.position.y,0);m.renderOrder=5;m.userData.to=h.to;vrGroup.add(m)});
+}
+const ray=new THREE.Raycaster(),rm=new THREE.Matrix4();
+[0,1].forEach(i=>{const c=renderer.xr.getController(i);
+  const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-8)]),new THREE.LineBasicMaterial({color:0xc99a5b,transparent:true,opacity:.7}));
+  c.add(line);scene.add(c);
+  c.addEventListener('select',()=>{rm.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(rm);
+    const hit=ray.intersectObjects(vrGroup.children)[0];if(hit)go(hit.object.userData.to)});
+});
+vrGroup.visible=false;
+renderer.xr.addEventListener('sessionstart',()=>{vrGroup.visible=true;setCmp(false);if(!cur)go(tour[0].id);else showIso(false)});
+renderer.xr.addEventListener('sessionend',()=>{vrGroup.visible=false});
+(async()=>{try{if(navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr'))$('bVR').hidden=false}catch(e){}})();
+$('bVR').onclick=async()=>{try{if(renderer.xr.isPresenting){await renderer.xr.getSession().end();return}
+  const ses=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await renderer.xr.setSession(ses)}catch(e){msg('Este navegador no permitió entrar a realidad virtual.')}};
+
+function frame(){
+  const xr=renderer.xr.isPresenting;
+  fadeMesh.material.opacity+=((xr?fadeT:0)-fadeMesh.material.opacity)*.15;
+  if(xr){renderer.render(scene,camera);return}
+  if(auto&&!reduce)lon+=.04;
+  camera.lookAt(look.copy(dir(lon,lat)));
+  renderer.render(scene,camera);
+  if(!cur)return;
+  const btns=hots.children,w=innerWidth,h=innerHeight;
+  for(let i=0;i<btns.length;i++){const hs=cur.hs[i];if(!hs)continue;tmp.copy(dir(hs.lon,hs.lat)).multiplyScalar(400).project(camera);
+    const vis=tmp.z<1&&Math.abs(tmp.x)<1.1&&Math.abs(tmp.y)<1.1;btns[i].style.display=vis?'grid':'none';
+    if(vis){btns[i].style.left=((tmp.x+1)/2*w)+'px';btns[i].style.top=((1-tmp.y)/2*h)+'px'}}
+}
+renderer.setAnimationLoop(frame);
+addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(id==='planta'){showIso(true);return}if(cur&&id!==cur.id&&tour.some(p=>p.id===id))go(id)});
+const start=location.hash.slice(1);
+drawPts();
+if(tour.some(p=>p.id===start))go(start);else{showIso(true);getTex(tour[0].id)}
+}
+</script>
+</body>
+</html>
