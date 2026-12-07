@@ -592,12 +592,30 @@ function vrBtnTex(label){ const c = document.createElement('canvas'); c.width = 
 const vrUi = new THREE.Group(); vrUi.visible = false; scene.add(vrUi);
 const mkBtn = (label, x) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(.38, .12), new THREE.MeshBasicMaterial({map: vrBtnTex(label), transparent: true, depthTest: false})); m.position.x = x; m.renderOrder = 20; vrUi.add(m); return m; };
 const vrExitB = mkBtn('✕  Salir de VR', -0.21), vrCloseB = mkBtn('Cerrar 360', 0.21); vrCloseB.visible = false;
+// alturas reales del render 360 dentro de VR: piso, plafón y muros a distancia real, centrado a la altura de la cámara de D5
+const vrAdjB = mkBtn('Alturas  ▴', 0.63, 0); vrAdjB.visible = false;
+const vrAdjG = new THREE.Group(); vrAdjG.visible = false; vrUi.add(vrAdjG);
+const mkSmall = (label, w, x, y) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, .08), new THREE.MeshBasicMaterial({map: vrBtnTex(label), transparent: true, depthTest: false})); m.position.set(x, y, 0); m.renderOrder = 20; vrAdjG.add(m); return m; };
+const HKEY = 'vr-alturas-v1', HDEF = {cam: 1.6, ceil: 2.9, wall: 5}; let HV = {}; try { HV = JSON.parse(localStorage.getItem(HKEY) || '{}'); } catch (e) {}
+const hget = id => Object.assign({}, HDEF, HV[id] || {});
+const HROWS = [['cam', 'Cámara D5', .05, .3, 3], ['ceil', 'Plafón', .05, 2.2, 8], ['wall', 'Muros', .25, 2, 15]], vrVal = {};
+HROWS.forEach(([k, l, st, mn, mx], i) => { const y = .12 + i * .1; mkSmall('−', .09, -.36, y).userData.h = [k, -st, mn, mx]; mkSmall('+', .09, .36, y).userData.h = [k, st, mn, mx]; vrVal[k] = mkSmall(l, .6, 0, y); });
 const vrPanoMesh = new THREE.Mesh(new THREE.SphereGeometry(20, 96, 64).scale(-1, 1, 1), new THREE.ShaderMaterial({uniforms: panoMat.uniforms, vertexShader: panoMat.vertexShader, fragmentShader: panoMat.fragmentShader, depthWrite: false}));
 vrPanoMesh.visible = false; vrPanoMesh.renderOrder = -1; scene.add(vrPanoMesh);
+const vpBase = (() => { const a = vrPanoMesh.geometry.attributes.position.array, d = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { const L = Math.hypot(a[i], a[i + 1], a[i + 2]) || 1; d[i] = a[i] / L; d[i + 1] = a[i + 1] / L; d[i + 2] = a[i + 2] / L; } return d; })();
+let vpCenter = new THREE.Vector3();
+function vrProject(){ if (!vrPano) return; const v = hget(vrPano.id), a = vrPanoMesh.geometry.attributes.position.array;
+  for (let i = 0; i < a.length; i += 3) { const x = vpBase[i], y = vpBase[i + 1], z = vpBase[i + 2], hz = Math.hypot(x, z);
+    let t = hz > 1e-4 ? v.wall / hz : 1e3; if (y < -1e-4) t = Math.min(t, v.cam / -y); if (y > 1e-4) t = Math.min(t, (v.ceil - v.cam) / y); t = Math.min(t, 60);
+    a[i] = x * t; a[i + 1] = y * t; a[i + 2] = z * t; }
+  vrPanoMesh.geometry.attributes.position.needsUpdate = true; vrPanoMesh.geometry.computeBoundingSphere();
+  vrPanoMesh.position.set(vpCenter.x, floorY + v.cam, vpCenter.z);
+  HROWS.forEach(([k, l]) => { const o = vrVal[k]; o.material.map.dispose(); o.material.map = vrBtnTex(l + '  ' + v[k].toFixed(2) + ' m'); }); }
 let vrPano = null;
 async function vrOpenPano(p){ vrPano = p; try { panoMat.uniforms.map.value = await getTex(p.id); } catch (e) {}
-  vrPanoMesh.rotation.y = -p.off * Math.PI / 180; vrPanoMesh.visible = true; if (splat) splat.visible = false; vrCloseB.visible = true; }
-function vrClosePano(){ if (!vrPano) return; near = vrPano; vrPano = null; vrPanoMesh.visible = false; if (splat && !cadOn) splat.visible = true; vrCloseB.visible = false; }
+  renderer.xr.getCamera().getWorldPosition(vpCenter); vrProject();
+  vrPanoMesh.rotation.y = -p.off * Math.PI / 180; vrPanoMesh.visible = true; if (splat) splat.visible = false; vrCloseB.visible = true; vrAdjB.visible = true; }
+function vrClosePano(){ if (!vrPano) return; near = vrPano; vrPano = null; vrPanoMesh.visible = false; if (splat && !cadOn) splat.visible = true; vrCloseB.visible = false; vrAdjB.visible = false; vrAdjG.visible = false; }
 const vrRay = new THREE.Raycaster(), vrM = new THREE.Matrix4();
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i);
@@ -605,8 +623,13 @@ for (let i = 0; i < 2; i++) {
   rig.add(c);
   c.addEventListener('select', () => {
     vrM.identity().extractRotation(c.matrixWorld); vrRay.ray.origin.setFromMatrixPosition(c.matrixWorld); vrRay.ray.direction.set(0, 0, -1).applyMatrix4(vrM); vrRay.far = 60;
-    const ui = vrRay.intersectObjects([vrExitB, vrCloseB].filter(b => b.visible), false)[0];
-    if (ui) { if (ui.object === vrExitB) { vrClosePano(); renderer.xr.getSession()?.end(); } else vrClosePano(); return; }
+    const ui = vrRay.intersectObjects([vrExitB, vrCloseB, vrAdjB].filter(b => b.visible).concat(vrAdjG.visible ? vrAdjG.children : []), false)[0];
+    if (ui) { const o = ui.object;
+      if (o === vrExitB) { vrClosePano(); renderer.xr.getSession()?.end(); }
+      else if (o === vrCloseB) vrClosePano();
+      else if (o === vrAdjB) { vrAdjG.visible = !vrAdjG.visible; o.material.map.dispose(); o.material.map = vrBtnTex(vrAdjG.visible ? 'Alturas  ▾' : 'Alturas  ▴'); }
+      else if (o.userData.h && vrPano) { const [k, d, mn, mx] = o.userData.h, v = hget(vrPano.id); v[k] = Math.max(mn, Math.min(mx, +(v[k] + d).toFixed(2))); if (v.ceil < v.cam + .3) v.ceil = v.cam + .3; HV[vrPano.id] = v; try { localStorage.setItem(HKEY, JSON.stringify(HV)); } catch (e) {} vrProject(); }
+      return; }
     if (vrPano) return;
     const mk = vrRay.intersectObjects(markers.children.map(g => g.children[2]), false)[0];
     if (mk) { const p = mk.object.userData.p, v = panoPos(p); pos.set(v.x, 0, v.z); floorY = p.fy ?? floorY; vrOpenPano(p); return; }
@@ -621,7 +644,6 @@ function vrUiStep(){
   const y = _ve.y, k = vrUiInit++ < 3 ? 1 : 0.05, tx = _vp.x - Math.sin(y) * .9, tz = _vp.z - Math.cos(y) * .9, ty = _vp.y - .55;
   vrUi.position.set(vrUi.position.x + (tx - vrUi.position.x) * k, vrUi.position.y + (ty - vrUi.position.y) * k, vrUi.position.z + (tz - vrUi.position.z) * k);
   vrUi.lookAt(_vp.x, vrUi.position.y + .25, _vp.z);
-  if (vrPano) vrPanoMesh.position.copy(_vp);
 }
 renderer.xr.addEventListener('sessionstart', () => { vrUi.visible = true; vrUiInit = 0; });
 renderer.xr.addEventListener('sessionend', () => { vrUi.visible = false; vrClosePano(); });

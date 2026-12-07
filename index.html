@@ -303,7 +303,7 @@ async function go(id,keepLook){
   cur=p;$('load').style.display='none';
   if(!keepLook){lon=p.lon||0;lat=0}
   $('title').textContent=p.name;$('desc').textContent=p.desc||'';$('iName').value=p.name;document.body.classList.toggle('has-ab',!!p.ab);$('abEdit').hidden=!p.ab;if(p.ab){$('iLa').value=p.ab.la;$('iLb').value=p.ab.lb}
-  thumbs();drawHots();
+  thumbs();drawHots();if(renderer.xr.isPresenting)vrProject();
   if(location.hash.slice(1)!==id)history.replaceState(null,'','#'+id);showIso(false);
   veil.classList.add('off');fadeT=0;
   tour.forEach(x=>{if(cur.hs.some(h=>h.to===x.id))getTex(x.id)});
@@ -394,30 +394,56 @@ function vrHots(){
   while(vrGroup.children.length){const m=vrGroup.children.pop();m.material.map.dispose();m.material.dispose();m.geometry.dispose()}
   if(!cur)return;
   cur.hs.forEach((h,i)=>{const t=tour.find(p=>p.id===h.to);
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,2),new THREE.MeshBasicMaterial({map:discTex(t?t.name:h.to),transparent:true,depthTest:false}));
-    m.position.copy(dir(h.lon,Math.max(-35,h.lat))).multiplyScalar(9);m.lookAt(0,m.position.y,0);m.renderOrder=5;m.userData.to=h.to;vrGroup.add(m)});
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(.5,.62),new THREE.MeshBasicMaterial({map:discTex(t?t.name:h.to),transparent:true,depthTest:false}));
+    m.position.copy(dir(h.lon,Math.max(-35,h.lat))).multiplyScalar(2.6);m.lookAt(0,m.position.y,0);m.renderOrder=5;m.userData.to=h.to;vrGroup.add(m)});
 }
 const ray=new THREE.Raycaster(),rm=new THREE.Matrix4();
 [0,1].forEach(i=>{const c=renderer.xr.getController(i);
   const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-8)]),new THREE.LineBasicMaterial({color:0xc99a5b,transparent:true,opacity:.7}));
   c.add(line);scene.add(c);
   c.addEventListener('select',()=>{rm.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(rm);
-    const ex=ray.intersectObject(vrExit)[0];if(ex){renderer.xr.getSession()?.end();return}
+    if(vrUiHit(ray))return;
     const hit=ray.intersectObjects(vrGroup.children)[0];if(hit)go(hit.object.userData.to)});
 });
 // botón "Salir de VR": funciona pellizcando con la mano o con el gatillo del mando
 function vrBtnTex(label){const c=document.createElement('canvas');c.width=512;c.height=160;const g=c.getContext('2d');
   g.fillStyle='rgba(24,17,12,.88)';g.beginPath();g.roundRect(6,6,500,148,74);g.fill();g.lineWidth=6;g.strokeStyle='#c99a5b';g.stroke();
   g.fillStyle='#efe5d6';g.font='600 60px Jost, system-ui, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(label,256,82);return new THREE.CanvasTexture(c)}
-const vrExit=new THREE.Mesh(new THREE.PlaneGeometry(.42,.13),new THREE.MeshBasicMaterial({map:vrBtnTex('✕  Salir de VR'),transparent:true,depthTest:false}));
-vrExit.renderOrder=9;vrExit.visible=false;scene.add(vrExit);
+// menú flotante en VR: Salir, y ajustes Camera Raw por perfiles (pellizco o gatillo)
+function vrMk(label,w,h,x,y){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:vrBtnTex(label),transparent:true,depthTest:false}));m.position.set(x,y,0);m.renderOrder=9;m.userData.label=label;return m}
+const vrUi=new THREE.Group();vrUi.visible=false;scene.add(vrUi);
+const vrExit=vrMk('✕  Salir de VR',.40,.125,.22,0),vrAdj=vrMk('Alturas  ▴',.40,.125,-.22,0);vrUi.add(vrExit,vrAdj);
+const vrAdjG=new THREE.Group();vrAdjG.visible=false;vrUi.add(vrAdjG);
+// ---- Altura real en VR: el panorama se proyecta sobre un piso, un plafón y muros a distancia real,
+// centrado a la altura de la cámara de D5. Así el piso del render coincide con tu piso real.
+const HKEY='vr-alturas-v1',HDEF={cam:1.6,ceil:2.9,wall:5};let HV={};try{HV=JSON.parse(localStorage.getItem(HKEY)||'{}')}catch(e){}
+const hget=id=>Object.assign({},HDEF,HV[id]||{});
+const HROWS=[['cam','Cámara D5',.05,.3,3],['ceil','Plafón',.05,2.2,8],['wall','Muros',.25,2,15]];
+const vrVal={};
+HROWS.forEach(([k,l,st,mn,mx],i)=>{const y=.12+i*.1;
+  const mm=vrMk('−',.09,.08,-.36,y);mm.userData.h=[k,-st,mn,mx];const pp=vrMk('+',.09,.08,.36,y);pp.userData.h=[k,st,mn,mx];
+  const lab=vrMk(l,.6,.08,0,y);vrVal[k]=lab;vrAdjG.add(mm,pp,lab)});
+function hLabels(){if(!cur)return;const v=hget(cur.id);HROWS.forEach(([k,l])=>{const o=vrVal[k];o.material.map.dispose();o.material.map=vrBtnTex(l+'  '+v[k].toFixed(2)+' m')})}
+const baseDirs=(()=>{const a=geo.attributes.position.array,d=new Float32Array(a.length);for(let i=0;i<a.length;i+=3){const L=Math.hypot(a[i],a[i+1],a[i+2])||1;d[i]=a[i]/L;d[i+1]=a[i+1]/L;d[i+2]=a[i+2]/L}return d})();
+const vrGeo=geo.clone();
+function vrProject(){if(!cur)return;const v=hget(cur.id),a=vrGeo.attributes.position.array;
+  for(let i=0;i<a.length;i+=3){const x=baseDirs[i],y=baseDirs[i+1],z=baseDirs[i+2],hz=Math.hypot(x,z);
+    let t=hz>1e-4?v.wall/hz:1e3;if(y<-1e-4)t=Math.min(t,v.cam/-y);if(y>1e-4)t=Math.min(t,(v.ceil-v.cam)/y);t=Math.min(t,60);
+    a[i]=x*t;a[i+1]=y*t;a[i+2]=z*t}
+  vrGeo.attributes.position.needsUpdate=true;vrGeo.computeBoundingSphere();mesh.position.y=v.cam;vrGroup.position.y=v.cam;hLabels()}
+function vrMode(on){mesh.geometry=on?vrGeo:geo;if(on)vrProject();else{mesh.position.y=0;vrGroup.position.y=0}}
+function vrUiHit(r){const hits=r.intersectObjects(vrUi.children.concat(vrAdjG.visible?vrAdjG.children:[]),false).filter(h=>h.object.isMesh);const h=hits[0];if(!h)return false;const o=h.object;
+  if(o===vrExit){renderer.xr.getSession()?.end();return true}
+  if(o===vrAdj){vrAdjG.visible=!vrAdjG.visible;o.material.map.dispose();o.material.map=vrBtnTex(vrAdjG.visible?'Alturas  ▾':'Alturas  ▴');return true}
+  if(o.userData.h&&cur){const [k,d,mn,mx]=o.userData.h,v=hget(cur.id);v[k]=Math.max(mn,Math.min(mx,+(v[k]+d).toFixed(2)));if(v.ceil<v.cam+.3)v.ceil=v.cam+.3;HV[cur.id]=v;try{localStorage.setItem(HKEY,JSON.stringify(HV))}catch(e){}vrProject();return true}
+  return !!o.userData.label}
 const _hq=new THREE.Quaternion(),_hp=new THREE.Vector3(),_he=new THREE.Euler();
 function placeVrExit(k){const xc=renderer.xr.getCamera();xc.getWorldPosition(_hp);_he.setFromQuaternion(xc.getWorldQuaternion(_hq),'YXZ');
-  const y=_he.y,tx=_hp.x-Math.sin(y)*.9,tz=_hp.z-Math.cos(y)*.9,ty=_hp.y-.55;
-  vrExit.position.set(vrExit.position.x+(tx-vrExit.position.x)*k,vrExit.position.y+(ty-vrExit.position.y)*k,vrExit.position.z+(tz-vrExit.position.z)*k);vrExit.lookAt(_hp.x,vrExit.position.y+.25,_hp.z)}
+  const y=_he.y,tx=_hp.x-Math.sin(y)*.9,tz=_hp.z-Math.cos(y)*.9,ty=_hp.y-.5;
+  vrUi.position.set(vrUi.position.x+(tx-vrUi.position.x)*k,vrUi.position.y+(ty-vrUi.position.y)*k,vrUi.position.z+(tz-vrUi.position.z)*k);vrUi.lookAt(_hp.x,vrUi.position.y+.2,_hp.z)}
 vrGroup.visible=false;
-renderer.xr.addEventListener('sessionstart',()=>{vrGroup.visible=true;vrExit.visible=true;vrExit.userData.init=0;setCmp(false);if(!cur)go(tour[0].id);else showIso(false)});
-renderer.xr.addEventListener('sessionend',()=>{vrGroup.visible=false;vrExit.visible=false});
+renderer.xr.addEventListener('sessionstart',()=>{vrGroup.visible=true;vrUi.visible=true;vrUi.userData.init=0;vrMode(true);setCmp(false);if(!cur)go(tour[0].id);else showIso(false)});
+renderer.xr.addEventListener('sessionend',()=>{vrGroup.visible=false;vrUi.visible=false;vrMode(false)});
 (async()=>{try{if(navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr'))$('bVR').hidden=false}catch(e){}})();
 $('bVR').onclick=async()=>{try{if(renderer.xr.isPresenting){await renderer.xr.getSession().end();return}
   const ses=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await renderer.xr.setSession(ses)}catch(e){msg('Este navegador no permitió entrar a realidad virtual.')}};
@@ -425,7 +451,7 @@ $('bVR').onclick=async()=>{try{if(renderer.xr.isPresenting){await renderer.xr.ge
 function frame(){
   const xr=renderer.xr.isPresenting;
   fadeMesh.material.opacity+=((xr?fadeT:0)-fadeMesh.material.opacity)*.15;
-  if(xr){placeVrExit(vrExit.userData.init++<3?1:.04);renderer.render(scene,camera);return}
+  if(xr){placeVrExit(vrUi.userData.init++<3?1:.04);renderer.render(scene,camera);return}
   if(auto&&!reduce)lon+=.04;
   camera.lookAt(look.copy(dir(lon,lat)));
   renderer.render(scene,camera);
