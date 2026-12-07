@@ -402,11 +402,22 @@ const ray=new THREE.Raycaster(),rm=new THREE.Matrix4();
   const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-8)]),new THREE.LineBasicMaterial({color:0xc99a5b,transparent:true,opacity:.7}));
   c.add(line);scene.add(c);
   c.addEventListener('select',()=>{rm.identity().extractRotation(c.matrixWorld);ray.ray.origin.setFromMatrixPosition(c.matrixWorld);ray.ray.direction.set(0,0,-1).applyMatrix4(rm);
+    const ex=ray.intersectObject(vrExit)[0];if(ex){renderer.xr.getSession()?.end();return}
     const hit=ray.intersectObjects(vrGroup.children)[0];if(hit)go(hit.object.userData.to)});
 });
+// botón "Salir de VR": funciona pellizcando con la mano o con el gatillo del mando
+function vrBtnTex(label){const c=document.createElement('canvas');c.width=512;c.height=160;const g=c.getContext('2d');
+  g.fillStyle='rgba(24,17,12,.88)';g.beginPath();g.roundRect(6,6,500,148,74);g.fill();g.lineWidth=6;g.strokeStyle='#c99a5b';g.stroke();
+  g.fillStyle='#efe5d6';g.font='600 60px Jost, system-ui, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(label,256,82);return new THREE.CanvasTexture(c)}
+const vrExit=new THREE.Mesh(new THREE.PlaneGeometry(.42,.13),new THREE.MeshBasicMaterial({map:vrBtnTex('✕  Salir de VR'),transparent:true,depthTest:false}));
+vrExit.renderOrder=9;vrExit.visible=false;scene.add(vrExit);
+const _hq=new THREE.Quaternion(),_hp=new THREE.Vector3(),_he=new THREE.Euler();
+function placeVrExit(k){const xc=renderer.xr.getCamera();xc.getWorldPosition(_hp);_he.setFromQuaternion(xc.getWorldQuaternion(_hq),'YXZ');
+  const y=_he.y,tx=_hp.x-Math.sin(y)*.9,tz=_hp.z-Math.cos(y)*.9,ty=_hp.y-.55;
+  vrExit.position.set(vrExit.position.x+(tx-vrExit.position.x)*k,vrExit.position.y+(ty-vrExit.position.y)*k,vrExit.position.z+(tz-vrExit.position.z)*k);vrExit.lookAt(_hp.x,vrExit.position.y+.25,_hp.z)}
 vrGroup.visible=false;
-renderer.xr.addEventListener('sessionstart',()=>{vrGroup.visible=true;setCmp(false);if(!cur)go(tour[0].id);else showIso(false)});
-renderer.xr.addEventListener('sessionend',()=>{vrGroup.visible=false});
+renderer.xr.addEventListener('sessionstart',()=>{vrGroup.visible=true;vrExit.visible=true;vrExit.userData.init=0;setCmp(false);if(!cur)go(tour[0].id);else showIso(false)});
+renderer.xr.addEventListener('sessionend',()=>{vrGroup.visible=false;vrExit.visible=false});
 (async()=>{try{if(navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr'))$('bVR').hidden=false}catch(e){}})();
 $('bVR').onclick=async()=>{try{if(renderer.xr.isPresenting){await renderer.xr.getSession().end();return}
   const ses=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});await renderer.xr.setSession(ses)}catch(e){msg('Este navegador no permitió entrar a realidad virtual.')}};
@@ -414,7 +425,7 @@ $('bVR').onclick=async()=>{try{if(renderer.xr.isPresenting){await renderer.xr.ge
 function frame(){
   const xr=renderer.xr.isPresenting;
   fadeMesh.material.opacity+=((xr?fadeT:0)-fadeMesh.material.opacity)*.15;
-  if(xr){renderer.render(scene,camera);return}
+  if(xr){placeVrExit(vrExit.userData.init++<3?1:.04);renderer.render(scene,camera);return}
   if(auto&&!reduce)lon+=.04;
   camera.lookAt(look.copy(dir(lon,lat)));
   renderer.render(scene,camera);

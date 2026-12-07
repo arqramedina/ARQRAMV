@@ -270,7 +270,7 @@ function setMode(m){
   orbit.enabled = m === 'orbit';
   if (m === 'walk') {
     const s = d5(START.x, START.y, 0); floorY = detectFloor(s.x, s.z, floorY + 1.2); pos.set(s.x, 0, s.z);
-    yaw = 0; pitch = -0.05; camera.position.set(0, 0, 0);   // mirando hacia el comedor y la cocina rig.position.set(pos.x, floorY + eye, pos.z);
+    yaw = 0; pitch = -0.05; camera.position.set(0, 0, 0); rig.position.set(pos.x, floorY + eye, pos.z);   // mirando hacia el comedor y la cocina
     if (splat && typeof placeMarkers === 'function') placeMarkers();
     if (typeof nearestPano === 'function') near = nearestPano(0.9);
     $('help').innerHTML = '<b>Recorrer:</b> arrastra para mirar · rueda o W S caminar · A D de lado · clic derecho arrastrando arriba/abajo o Q/E cambia la altura · clic en un punto dorado para ir y ver el render 360';
@@ -308,7 +308,7 @@ function step(fwd, side){ pos.x += -Math.sin(yaw) * fwd + Math.cos(yaw) * side; 
 // ---- Realidad virtual (WebXR, Meta Quest): escala real, piso real = piso del modelo
 renderer.xr.setReferenceSpaceType('local-floor');
 (async () => { try { if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')) {
-  $('vr').disabled = false; $('vr').textContent = 'Entrar con lentes VR'; $('vrNote').textContent = 'Stick izquierdo: caminar · stick derecho: girar · la altura es la tuya real.'; } } catch (e) {} })();
+  $('vr').disabled = false; $('vr').textContent = 'Entrar con lentes VR'; $('vrNote').textContent = 'Con mandos: stick izquierdo camina, derecho gira. Sin mandos: pellizca apuntando al piso para ir ahí, a un punto dorado para ver su render 360, o el botón flotante para salir.'; } } catch (e) {} })();
 $('vr').onclick = async () => { try {
   if (renderer.xr.isPresenting) { await renderer.xr.getSession().end(); return; }
   if (mode !== 'walk') setMode('walk');
@@ -463,7 +463,7 @@ function walkHybrid(dt){
     if (d > 0.02) { pos.x += dx / d * st; pos.z += dz / d * st; const want = Math.atan2(-dx, -dz); let dy = want - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); if (d > 0.5) yaw += dy * Math.min(1, dt * 3); }
     else { const p = target; target = null; openPano(p); } }
   if (near) { const v = panoPos(near); if (Math.hypot(v.x - pos.x, v.z - pos.z) > 0.9) near = null; }
-  else if (!panoOn && !target && $('pAuto').checked && !editPts()) for (const p of PANOS) { const v = panoPos(p); if (Math.hypot(v.x - pos.x, v.z - pos.z) < 0.35) { openPano(p); break; } }
+  else if (!panoOn && !target && $('pAuto').checked && !editPts() && !renderer.xr.isPresenting) for (const p of PANOS) { const v = panoPos(p); if (Math.hypot(v.x - pos.x, v.z - pos.z) < 0.35) { openPano(p); break; } }
   // pulso animado: el anillo crece y se desvanece, como un gif. En modo ajuste, el punto elegido se enciende.
   const t = performance.now() / 1000, ed = editPts(), sel = PANOS[+$('pSel').value];
   for (const p of PANOS) { const on = ed && p === sel, k = (t * (on ? 1.6 : 0.9) + p.x * 0.37) % 1, s = (on ? 2.2 : 1) * (1 + k * 1.6);
@@ -582,6 +582,49 @@ try { if (localStorage.getItem(RP + '-min') === '1') $('rawMin').onclick(); cons
   h.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; const r = el.getBoundingClientRect(); d = {dx: e.clientX - r.left, dy: e.clientY - r.top}; h.setPointerCapture(e.pointerId); });
   h.addEventListener('pointermove', e => { if (!d) return; el.style.left = Math.max(0, Math.min(innerWidth - 80, e.clientX - d.dx)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 44, e.clientY - d.dy)) + 'px'; el.style.right = 'auto'; });
   h.addEventListener('pointerup', () => { if (!d) return; d = null; const r = el.getBoundingClientRect(); try { localStorage.setItem(RP, JSON.stringify({x: r.left, y: r.top})); } catch (e) {} }); })();
+
+// ---- VR sin mandos (seguimiento de manos) y con mandos: pellizco / gatillo = seleccionar
+// · al piso: te lleva ahí · a un punto dorado: abre su render 360 · botones flotantes: Salir de VR / Cerrar 360
+function vrBtnTex(label){ const c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d');
+  g.fillStyle = 'rgba(24,17,12,.88)'; g.beginPath(); g.roundRect(6, 6, 500, 148, 74); g.fill(); g.lineWidth = 6; g.strokeStyle = '#c99a5b'; g.stroke();
+  g.fillStyle = '#efe5d6'; g.font = '600 56px Jost, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 256, 82);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+const vrUi = new THREE.Group(); vrUi.visible = false; scene.add(vrUi);
+const mkBtn = (label, x) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(.38, .12), new THREE.MeshBasicMaterial({map: vrBtnTex(label), transparent: true, depthTest: false})); m.position.x = x; m.renderOrder = 20; vrUi.add(m); return m; };
+const vrExitB = mkBtn('✕  Salir de VR', -0.21), vrCloseB = mkBtn('Cerrar 360', 0.21); vrCloseB.visible = false;
+const vrPanoMesh = new THREE.Mesh(new THREE.SphereGeometry(20, 96, 64).scale(-1, 1, 1), new THREE.ShaderMaterial({uniforms: panoMat.uniforms, vertexShader: panoMat.vertexShader, fragmentShader: panoMat.fragmentShader, depthWrite: false}));
+vrPanoMesh.visible = false; vrPanoMesh.renderOrder = -1; scene.add(vrPanoMesh);
+let vrPano = null;
+async function vrOpenPano(p){ vrPano = p; try { panoMat.uniforms.map.value = await getTex(p.id); } catch (e) {}
+  vrPanoMesh.rotation.y = -p.off * Math.PI / 180; vrPanoMesh.visible = true; if (splat) splat.visible = false; vrCloseB.visible = true; }
+function vrClosePano(){ if (!vrPano) return; near = vrPano; vrPano = null; vrPanoMesh.visible = false; if (splat && !cadOn) splat.visible = true; vrCloseB.visible = false; }
+const vrRay = new THREE.Raycaster(), vrM = new THREE.Matrix4();
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i);
+  c.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -4)]), new THREE.LineBasicMaterial({color: 0xc99a5b, transparent: true, opacity: .75})));
+  rig.add(c);
+  c.addEventListener('select', () => {
+    vrM.identity().extractRotation(c.matrixWorld); vrRay.ray.origin.setFromMatrixPosition(c.matrixWorld); vrRay.ray.direction.set(0, 0, -1).applyMatrix4(vrM); vrRay.far = 60;
+    const ui = vrRay.intersectObjects([vrExitB, vrCloseB].filter(b => b.visible), false)[0];
+    if (ui) { if (ui.object === vrExitB) { vrClosePano(); renderer.xr.getSession()?.end(); } else vrClosePano(); return; }
+    if (vrPano) return;
+    const mk = vrRay.intersectObjects(markers.children.map(g => g.children[2]), false)[0];
+    if (mk) { const p = mk.object.userData.p, v = panoPos(p); pos.set(v.x, 0, v.z); floorY = p.fy ?? floorY; vrOpenPano(p); return; }
+    if (!splat) return;
+    try { const h = vrRay.intersectObject(splat, false)[0]; const head = renderer.xr.getCamera().getWorldPosition(new THREE.Vector3());
+      if (h && h.point.y < head.y - 0.6) { pos.set(h.point.x, 0, h.point.z); floorY = h.point.y; } } catch (e) {}
+  });
+}
+const _vq = new THREE.Quaternion(), _vp = new THREE.Vector3(), _ve = new THREE.Euler(); let vrUiInit = 0;
+function vrUiStep(){
+  const xc = renderer.xr.getCamera(); xc.getWorldPosition(_vp); _ve.setFromQuaternion(xc.getWorldQuaternion(_vq), 'YXZ');
+  const y = _ve.y, k = vrUiInit++ < 3 ? 1 : 0.05, tx = _vp.x - Math.sin(y) * .9, tz = _vp.z - Math.cos(y) * .9, ty = _vp.y - .55;
+  vrUi.position.set(vrUi.position.x + (tx - vrUi.position.x) * k, vrUi.position.y + (ty - vrUi.position.y) * k, vrUi.position.z + (tz - vrUi.position.z) * k);
+  vrUi.lookAt(_vp.x, vrUi.position.y + .25, _vp.z);
+  if (vrPano) vrPanoMesh.position.copy(_vp);
+}
+renderer.xr.addEventListener('sessionstart', () => { vrUi.visible = true; vrUiInit = 0; });
+renderer.xr.addEventListener('sessionend', () => { vrUi.visible = false; vrClosePano(); });
 // ---- Cuadro a cuadro
 const clock = new THREE.Clock(); let n = 0;
 renderer.setAnimationLoop(() => {
@@ -590,7 +633,7 @@ renderer.setAnimationLoop(() => {
   const pe = $('pano'); fade += ((panoOn ? 1 : 0) - fade) * Math.min(1, dt * 5); if (Math.abs(fade - (panoOn ? 1 : 0)) < 0.01) fade = panoOn ? 1 : 0;
   pe.style.opacity = fade.toFixed(3); if (!panoOn && fade === 0) pe.style.display = 'none';
   if (fade > 0) { pCam.rotation.set(pPitch, pYaw, 0, 'YXZ'); rawU.res.value.set(pr.domElement.width, pr.domElement.height); pr.render(pScene, pCam); }
-  markers.visible = mode === 'walk' && !renderer.xr.isPresenting;
+  markers.visible = mode === 'walk' && !vrPano;
   if (mode === 'walk') {
     walkHybrid(dt);
     const v = speed * (keys.has('shift') ? 2.5 : 1) * dt;
@@ -598,7 +641,7 @@ renderer.setAnimationLoop(() => {
     if (keys.has('s') || keys.has('arrowdown')) step(-v, 0);
     if (keys.has('a') || keys.has('arrowleft')) step(0, -v);
     if (keys.has('d') || keys.has('arrowright')) step(0, v);
-    if (renderer.xr.isPresenting) vrInput(dt);
+    if (renderer.xr.isPresenting) { if (!vrPano) vrInput(dt); vrUiStep(); }
     if (++n % 10 === 0) { const f = detectFloor(pos.x, pos.z, floorY + 1.2); if (Math.abs(f - floorY) < 0.6) floorY = f; }
     if (renderer.xr.isPresenting) rig.position.set(pos.x, floorY, pos.z);          // el visor pone tu altura real
     else { rig.position.set(pos.x, floorY + eye, pos.z); camera.rotation.set(pitch, yaw, 0, 'YXZ'); }
