@@ -128,6 +128,36 @@ button:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
 .tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:600px){.card{right:16px;max-width:none;padding:12px 14px}.card h1{font-size:22px}.card p:not(.sample){display:none}.strip{flex-direction:column;align-items:stretch}.tools{justify-content:flex-end}.thumbs button{width:110px}.thumbs img{height:62px}}
 </style>
+<style>
+#raw{position:fixed;z-index:8;right:18px;top:90px;width:280px;max-height:calc(100vh - 180px);display:flex;flex-direction:column;background:rgba(20,14,10,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:13px}
+body.on-iso #raw{display:none}
+#raw .rh{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:move;user-select:none;border-bottom:1px solid var(--line)}
+#raw .rh b{flex:1;font-weight:600;letter-spacing:.02em}
+#raw .rh button{width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.25);line-height:1}
+#raw .rb{overflow:auto;padding:4px 12px 12px}
+#raw.min{width:auto}#raw.min .rb{display:none}#raw.min .rh{border-bottom:0}
+#raw h3{margin:12px 0 2px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(239,229,214,.55)}
+#raw label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px;margin-top:4px;color:rgba(239,229,214,.85)}
+#raw label output{font-variant-numeric:tabular-nums;color:var(--brass);min-width:34px;text-align:right}
+#raw input[type=range]{grid-column:1/-1;width:100%;height:22px;accent-color:var(--brass);margin:0}
+#raw .rbtn{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+#raw .rbtn button{flex:1 1 30%;min-height:32px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.28);font-size:12px;white-space:nowrap}
+#raw .rbtn button.on{background:var(--brass);color:#1c130c;border-color:var(--brass)}
+#raw select{width:100%;height:32px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--sand);padding:0 8px;font:inherit}
+@media(max-width:600px){#raw{right:8px;top:70px;width:min(280px,calc(100vw - 16px))}}
+</style>
+<div id="raw" role="dialog" aria-label="Ajustes de imagen tipo Camera Raw">
+  <div class="rh" id="rawH" title="Arrastra para mover"><b>Ajustes · Camera Raw</b><button id="rawMin" title="Minimizar" aria-expanded="true">–</button></div>
+  <div class="rb">
+    <h3>Perfil</h3>
+    <select id="rawPre" aria-label="Preajuste"><option value="">Original del render</option><option value="nat">Natural</option><option value="bri">Luminoso</option><option value="warm">Cálido atardecer</option><option value="cool">Fresco mañana</option><option value="dra">Dramático</option><option value="mag">Revista</option></select>
+    <h3>Luz</h3><div id="rawL"></div>
+    <h3>Color</h3><div id="rawC"></div>
+    <h3>Presencia</h3><div id="rawP"></div>
+    <h3>Efectos</h3><div id="rawE"></div>
+    <div class="rbtn"><button id="rawAB" title="Mantén presionado para ver el original">Antes / Después</button><button id="rawReset">Restablecer</button></div>
+  </div>
+</div>
 <div class="strip">
   <div class="thumbs" id="thumbs" role="tablist" aria-label="Espacios"></div>
   <div class="tools">
@@ -196,11 +226,57 @@ stage.appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(75,1,1,1100);
 const geo=new THREE.SphereGeometry(500,96,64);geo.scale(-1,1,1);
-const mat=new THREE.ShaderMaterial({uniforms:{mapA:{value:null},mapB:{value:null},split:{value:2},res:{value:new THREE.Vector2(1,1)}},
+const RAW_KEYS=['exp','con','hl','sh','wh','bl','temp','tint','vib','sat','tex','cla','vig'];
+const rawU={};RAW_KEYS.forEach(k=>rawU['r_'+k]={value:0});rawU.r_on={value:1};
+const mat=new THREE.ShaderMaterial({uniforms:Object.assign({mapA:{value:null},mapB:{value:null},split:{value:2},res:{value:new THREE.Vector2(1,1)}},rawU),
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
- fragmentShader:'uniform sampler2D mapA;uniform sampler2D mapB;uniform float split;uniform vec2 res;varying vec2 vUv;void main(){vec4 a=texture2D(mapA,vUv);vec4 b=texture2D(mapB,vUv);gl_FragColor=(gl_FragCoord.x/res.x<split)?a:b;}'});
+ fragmentShader:[
+ 'uniform sampler2D mapA;uniform sampler2D mapB;uniform float split;uniform vec2 res;varying vec2 vUv;',
+ 'uniform float r_exp,r_con,r_hl,r_sh,r_wh,r_bl,r_temp,r_tint,r_vib,r_sat,r_tex,r_cla,r_vig,r_on;',
+ 'float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}',
+ 'vec3 raw(vec3 c,vec3 b1,vec3 b4){',
+ ' vec3 l=pow(max(c,0.),vec3(2.2))*exp2(r_exp);',
+ ' l*=vec3(1.+.18*r_temp,1.-.12*r_tint,1.-.18*r_temp);',
+ ' vec3 g=pow(max(l,0.),vec3(1./2.2));',
+ ' float L=lum(g);',
+ ' g+=r_hl*.28*smoothstep(.45,1.,L)+r_sh*.28*(1.-smoothstep(0.,.55,L))+r_wh*.16*smoothstep(.7,1.,L)+r_bl*.16*(1.-smoothstep(0.,.3,L));',
+ ' g+=r_tex*1.2*(c-b1)+r_cla*1.4*(c-b4)*(1.-abs(L*2.-1.));',
+ ' g=(g-.5)*(1.+r_con)+.5;',
+ ' L=lum(g);float mx=max(g.r,max(g.g,g.b)),mn=min(g.r,min(g.g,g.b));',
+ ' g=mix(vec3(L),g,1.+r_sat);g=mix(vec3(L),g,1.+r_vib*(1.-(mx-mn)));',
+ ' vec2 q=gl_FragCoord.xy/res-.5;g*=1.-r_vig*smoothstep(.35,.95,length(q)*1.35);',
+ ' return clamp(g,0.,1.);}',
+ 'void main(){bool A=gl_FragCoord.x/res.x<split;vec3 c=A?texture2D(mapA,vUv).rgb:texture2D(mapB,vUv).rgb;',
+ ' if(r_on>.5){vec3 b1=A?texture2D(mapA,vUv,1.5).rgb:texture2D(mapB,vUv,1.5).rgb;vec3 b4=A?texture2D(mapA,vUv,4.).rgb:texture2D(mapB,vUv,4.).rgb;c=raw(c,b1,b4);}',
+ ' gl_FragColor=vec4(c,1.);}'].join('\n')});
 const U=mat.uniforms;let cmp=false,sx=.5;
 const mesh=new THREE.Mesh(geo,mat);mesh.rotation.y=-Math.PI/2;scene.add(mesh);
+// ---- Ajustes tipo Camera Raw (se aplican en el shader del panorama, también al comparador A/B)
+const RAW_DEF={exp:['Exposición',-2,2,.05],con:['Contraste',-1,1,.02],hl:['Altas luces',-1,1,.02],sh:['Sombras',-1,1,.02],wh:['Blancos',-1,1,.02],bl:['Negros',-1,1,.02],
+ temp:['Temperatura',-1,1,.02],tint:['Matiz',-1,1,.02],vib:['Intensidad',-1,1,.02],sat:['Saturación',-1,1,.02],tex:['Textura',-1,1,.02],cla:['Claridad',-1,1,.02],vig:['Viñeta',-1,1,.02]};
+const RAW_GRP={rawL:['exp','con','hl','sh','wh','bl'],rawC:['temp','tint','vib','sat'],rawP:['tex','cla'],rawE:['vig']};
+const RAW_PRE={nat:{exp:.1,con:.08,hl:-.25,sh:.25,vib:.15},bri:{exp:.35,con:.05,hl:-.35,sh:.35,wh:.15,vib:.1},warm:{exp:.05,temp:.35,tint:.05,con:.12,hl:-.2,sh:.15,vib:.2,vig:.25},
+ cool:{exp:.15,temp:-.25,con:.05,hl:-.2,sh:.2,vib:.1},dra:{exp:-.05,con:.3,hl:-.4,sh:.1,bl:-.25,cla:.4,sat:-.08,vig:.4},mag:{exp:.15,con:.15,hl:-.45,sh:.35,wh:.2,bl:-.1,tex:.3,cla:.2,vib:.25}};
+const RKEY='visor360-raw-v1';let rawV={};try{rawV=JSON.parse(localStorage.getItem(RKEY)||'{}')}catch(e){}
+const fmtR=(k,v)=>k==='exp'?(v>0?'+':'')+v.toFixed(2):(v>0?'+':'')+Math.round(v*100);
+for(const [g,ks] of Object.entries(RAW_GRP))$(g).innerHTML=ks.map(k=>{const d=RAW_DEF[k];return `<label for="r_${k}">${d[0]}<output id="o_${k}">0</output><input type="range" id="r_${k}" min="${d[1]}" max="${d[2]}" step="${d[3]}" value="0"></label>`}).join('');
+function rawSet(v,save=true){RAW_KEYS.forEach(k=>{const x=+(v[k]||0);U['r_'+k].value=x;$('r_'+k).value=x;$('o_'+k).textContent=fmtR(k,x)});rawV={...v};if(save)try{localStorage.setItem(RKEY,JSON.stringify(rawV))}catch(e){}}
+rawSet(rawV,false);
+$('raw').addEventListener('input',e=>{const t=e.target;if(t.id&&t.id.startsWith('r_')){const k=t.id.slice(2);rawV[k]=+t.value;U['r_'+k].value=+t.value;$('o_'+k).textContent=fmtR(k,+t.value);$('rawPre').value='';try{localStorage.setItem(RKEY,JSON.stringify(rawV))}catch(err){}}});
+$('raw').addEventListener('dblclick',e=>{const t=e.target;if(t.id&&t.id.startsWith('r_')){t.value=0;t.dispatchEvent(new Event('input',{bubbles:true}))}});
+$('rawPre').onchange=e=>rawSet(RAW_PRE[e.target.value]||{});
+$('rawReset').onclick=()=>{$('rawPre').value='';rawSet({})};
+const ab=$('rawAB');const abOn=on=>{U.r_on.value=on?0:1;ab.classList.toggle('on',on)};
+ab.addEventListener('pointerdown',()=>abOn(true));['pointerup','pointerleave','pointercancel'].forEach(ev=>ab.addEventListener(ev,()=>abOn(false)));
+// minimizar y mover
+const RP='visor360-raw-pos';
+$('rawMin').onclick=()=>{const m=$('raw').classList.toggle('min');$('rawMin').textContent=m?'+':'–';$('rawMin').setAttribute('aria-expanded',!m);$('rawMin').title=m?'Mostrar':'Minimizar';try{localStorage.setItem(RP+'-min',m?'1':'0')}catch(e){}};
+try{if(localStorage.getItem(RP+'-min')==='1')$('rawMin').onclick();const p=JSON.parse(localStorage.getItem(RP)||'null');if(p){$('raw').style.left=Math.min(p.x,innerWidth-80)+'px';$('raw').style.top=Math.min(p.y,innerHeight-50)+'px';$('raw').style.right='auto'}}catch(e){}
+(()=>{const h=$('rawH'),el=$('raw');let d=null;
+ h.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=el.getBoundingClientRect();d={dx:e.clientX-r.left,dy:e.clientY-r.top};h.setPointerCapture(e.pointerId)});
+ h.addEventListener('pointermove',e=>{if(!d)return;const x=Math.max(0,Math.min(innerWidth-80,e.clientX-d.dx)),y=Math.max(0,Math.min(innerHeight-44,e.clientY-d.dy));el.style.left=x+'px';el.style.top=y+'px';el.style.right='auto'});
+ h.addEventListener('pointerup',()=>{if(!d)return;d=null;const r=el.getBoundingClientRect();try{localStorage.setItem(RP,JSON.stringify({x:r.left,y:r.top}))}catch(e){}});})();
+
 const loader=new THREE.TextureLoader();const cache={};
 
 let lon=0,lat=0,fov=75,cur=null,auto=false,edit=false;

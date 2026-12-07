@@ -123,6 +123,36 @@ setInterval(function(){var st=document.getElementById('st');if(st&&st.style.disp
   <div class="align"><label class="row" for="pOff">Girar el 360 hasta que coincida <output id="pOffV">0°</output></label><input type="range" id="pOff" min="-180" max="180" step="0.5" value="0"><button class="ebtn" id="pAlignOk">Listo, guardar dirección</button></div>
   <div class="ptag">Render D5 · arrastra para mirar · rueda para acercar</div>
 </div>
+<style>
+body:not(.pano-on) #raw{display:none!important}
+#raw{position:fixed;z-index:40;left:18px;top:80px;width:280px;max-height:calc(100vh - 180px);display:flex;flex-direction:column;background:rgba(20,14,10,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:13px}
+#raw .rh{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:move;user-select:none;border-bottom:1px solid var(--line)}
+#raw .rh b{flex:1;font-weight:600;letter-spacing:.02em}
+#raw .rh button{width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.25);line-height:1}
+#raw .rb{overflow:auto;padding:4px 12px 12px}
+#raw.min{width:auto}#raw.min .rb{display:none}#raw.min .rh{border-bottom:0}
+#raw h3{margin:12px 0 2px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:rgba(239,229,214,.55)}
+#raw label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px;margin-top:4px;color:rgba(239,229,214,.85)}
+#raw label output{font-variant-numeric:tabular-nums;color:var(--brass);min-width:34px;text-align:right}
+#raw input[type=range]{grid-column:1/-1;width:100%;height:22px;accent-color:var(--brass);margin:0}
+#raw .rbtn{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+#raw .rbtn button{flex:1 1 30%;min-height:32px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.28);font-size:12px;white-space:nowrap}
+#raw .rbtn button.on{background:var(--brass);color:#1c130c;border-color:var(--brass)}
+#raw select{width:100%;height:32px;border-radius:8px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--sand);padding:0 8px;font:inherit}
+@media(max-width:600px){#raw{right:8px;top:70px;width:min(280px,calc(100vw - 16px))}}
+</style>
+<div id="raw" role="dialog" aria-label="Ajustes de imagen tipo Camera Raw">
+  <div class="rh" id="rawH" title="Arrastra para mover"><b>Ajustes · Camera Raw</b><button id="rawMin" title="Minimizar" aria-expanded="true">–</button></div>
+  <div class="rb">
+    <h3>Perfil</h3>
+    <select id="rawPre" aria-label="Preajuste"><option value="">Original del render</option><option value="nat">Natural</option><option value="bri">Luminoso</option><option value="warm">Cálido atardecer</option><option value="cool">Fresco mañana</option><option value="dra">Dramático</option><option value="mag">Revista</option></select>
+    <h3>Luz</h3><div id="rawL"></div>
+    <h3>Color</h3><div id="rawC"></div>
+    <h3>Presencia</h3><div id="rawP"></div>
+    <h3>Efectos</h3><div id="rawE"></div>
+    <div class="rbtn"><button id="rawAB" title="Mantén presionado para ver el original">Antes / Después</button><button id="rawReset">Restablecer</button></div>
+  </div>
+</div>
 <div class="help" id="help"><b>D5GS:</b> arrastra para girar · rueda para acercar · clic derecho o W A S D para desplazar · Q/E bajar/subir.</div>
 
 <script type="module">
@@ -377,7 +407,29 @@ $('pAdj').addEventListener('toggle', () => { for (const p of PANOS) p.lab.visibl
 const pr = new THREE.WebGLRenderer({antialias: true}); pr.setPixelRatio(Math.min(devicePixelRatio, 2)); pr.outputColorSpace = THREE.SRGBColorSpace;
 $('pano').prepend(pr.domElement);
 const pScene = new THREE.Scene(), pCam = new THREE.PerspectiveCamera(75, 1, 0.1, 100);
-const sphere = new THREE.Mesh(new THREE.SphereGeometry(50, 96, 64).scale(-1, 1, 1), new THREE.MeshBasicMaterial({color: 0x000000}));
+
+// ---- Ajustes tipo Camera Raw: mismo filtro para el render 360 y para el 3D GS
+const RAW_KEYS = ['exp','con','hl','sh','wh','bl','temp','tint','vib','sat','tex','cla','vig'];
+const RAW_GLSL = `
+uniform float r_exp,r_con,r_hl,r_sh,r_wh,r_bl,r_temp,r_tint,r_vib,r_sat,r_tex,r_cla,r_vig,r_on; uniform vec2 res;
+float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+vec3 raw(vec3 c,vec3 b1,vec3 b4){
+ vec3 l=pow(max(c,0.),vec3(2.2))*exp2(r_exp);
+ l*=vec3(1.+.18*r_temp,1.-.12*r_tint,1.-.18*r_temp);
+ vec3 g=pow(max(l,0.),vec3(1./2.2)); float L=lum(g);
+ g+=r_hl*.28*smoothstep(.45,1.,L)+r_sh*.28*(1.-smoothstep(0.,.55,L))+r_wh*.16*smoothstep(.7,1.,L)+r_bl*.16*(1.-smoothstep(0.,.3,L));
+ g+=r_tex*1.2*(c-b1)+r_cla*1.4*(c-b4)*(1.-abs(L*2.-1.));
+ g=(g-.5)*(1.+r_con)+.5; L=lum(g); float mx=max(g.r,max(g.g,g.b)),mn=min(g.r,min(g.g,g.b));
+ g=mix(vec3(L),g,1.+r_sat); g=mix(vec3(L),g,1.+r_vib*(1.-(mx-mn)));
+ vec2 q=gl_FragCoord.xy/res-.5; g*=1.-r_vig*smoothstep(.35,.95,length(q)*1.35);
+ return clamp(g,0.,1.);}`;
+const rawU = {res: {value: new THREE.Vector2(1, 1)}, r_on: {value: 1}}; RAW_KEYS.forEach(k => rawU['r_' + k] = {value: 0});
+const vsUv = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const panoMat = new THREE.ShaderMaterial({uniforms: Object.assign({map: {value: null}}, rawU), vertexShader: vsUv, fragmentShader: `uniform sampler2D map; varying vec2 vUv;` + RAW_GLSL + `
+ void main(){ vec3 c = pow(texture2D(map, vUv).rgb, vec3(1./2.2));
+  if (r_on > .5) { vec3 b1 = pow(texture2D(map, vUv, 1.5).rgb, vec3(1./2.2)), b4 = pow(texture2D(map, vUv, 4.).rgb, vec3(1./2.2)); c = raw(c, b1, b4); }
+  gl_FragColor = vec4(c, 1.); }`});
+const sphere = new THREE.Mesh(new THREE.SphereGeometry(50, 96, 64).scale(-1, 1, 1), panoMat);
 pScene.add(sphere);
 const texCache = {}, tl = new THREE.TextureLoader();
 function getTex(id){ return texCache[id] || (texCache[id] = new Promise((ok, ko) => tl.load(panoFile(id), t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = pr.capabilities.getMaxAnisotropy(); ok(t); }, undefined, ko))); }
@@ -387,10 +439,10 @@ async function openPano(p, align){
   $('pTitle').textContent = p.name + ' · render 360';
   $('pOff').value = p.off; $('pOffV').textContent = p.off.toFixed(1) + '°';
   pYaw = yaw + p.off * Math.PI / 180; pPitch = pitch; pCam.fov = camera.fov;
-  try { const t = await getTex(p.id); sphere.material.map = t; sphere.material.color.set(0xffffff); sphere.material.needsUpdate = true; } catch (e) { $('pTitle').textContent = 'No se pudo cargar el render 360'; }
-  sizePano(); window._pOpenT = performance.now(); $('pano').style.display = 'block'; $('pano').classList.add('on');
+  try { const t = await getTex(p.id); panoMat.uniforms.map.value = t; } catch (e) { $('pTitle').textContent = 'No se pudo cargar el render 360'; }
+  sizePano(); window._pOpenT = performance.now(); $('pano').style.display = 'block'; $('pano').classList.add('on'); document.body.classList.add('pano-on');
 }
-function closePano(){ if (!panoOn) return; yaw = pYaw - panoOn.off * Math.PI / 180; pitch = Math.max(-1.3, Math.min(1.3, pPitch)); near = panoOn; panoOn = null; $('pano').classList.remove('on', 'aligning'); }
+function closePano(){ if (!panoOn) return; yaw = pYaw - panoOn.off * Math.PI / 180; pitch = Math.max(-1.3, Math.min(1.3, pPitch)); near = panoOn; panoOn = null; $('pano').classList.remove('on', 'aligning'); document.body.classList.remove('pano-on'); }
 $('pClose').onclick = closePano;
 addEventListener('keydown', e => { if (e.key === 'Escape' && panoOn) closePano(); });
 $('pOff').oninput = e => { const v = +e.target.value; if (!panoOn) return; pYaw += (v - panoOn.off) * Math.PI / 180; panoOn.off = v; $('pOffV').textContent = v.toFixed(1) + '°'; };
@@ -494,6 +546,42 @@ let ftAvg = 16, ftN = 0;
 function adaptRes(dt){ if (renderer.xr.isPresenting) return; ftAvg = ftAvg * 0.9 + dt * 1000 * 0.1; if (++ftN < 30) return; ftN = 0;
   let np = prNow; if (ftAvg > 40) np = Math.max(0.5, prNow * 0.8); else if (ftAvg < 22) np = Math.min(PR_MAX, prNow * 1.1);
   if (Math.abs(np - prNow) > 0.02) { prNow = np; renderer.setPixelRatio(prNow); renderer.setSize(innerWidth, innerHeight); } }
+
+let postRT = null;
+const postMat = new THREE.ShaderMaterial({uniforms: Object.assign({map: {value: null}}, rawU), depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `uniform sampler2D map; varying vec2 vUv;` + RAW_GLSL + `
+  vec3 enc(vec3 c){ return POST_SRGB ? pow(max(c,0.), vec3(1./2.2)) : c; }
+  void main(){ vec3 c = enc(texture2D(map, vUv).rgb);
+   if (r_on > .5) { c = raw(c, enc(texture2D(map, vUv, 1.5).rgb), enc(texture2D(map, vUv, 4.).rgb)); }
+   gl_FragColor = vec4(c, 1.); }`.replace(/POST_SRGB/g, 'true')});
+const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+const RAW_DEF = {exp:['Exposición',-2,2,.05],con:['Contraste',-1,1,.02],hl:['Altas luces',-1,1,.02],sh:['Sombras',-1,1,.02],wh:['Blancos',-1,1,.02],bl:['Negros',-1,1,.02],
+ temp:['Temperatura',-1,1,.02],tint:['Matiz',-1,1,.02],vib:['Intensidad',-1,1,.02],sat:['Saturación',-1,1,.02],tex:['Textura',-1,1,.02],cla:['Claridad',-1,1,.02],vig:['Viñeta',-1,1,.02]};
+const RAW_GRP = {rawL:['exp','con','hl','sh','wh','bl'], rawC:['temp','tint','vib','sat'], rawP:['tex','cla'], rawE:['vig']};
+const RAW_PRE = {nat:{exp:.1,con:.08,hl:-.25,sh:.25,vib:.15},bri:{exp:.35,con:.05,hl:-.35,sh:.35,wh:.15,vib:.1},warm:{exp:.05,temp:.35,tint:.05,con:.12,hl:-.2,sh:.15,vib:.2,vig:.25},
+ cool:{exp:.15,temp:-.25,con:.05,hl:-.2,sh:.2,vib:.1},dra:{exp:-.05,con:.3,hl:-.4,sh:.1,bl:-.25,cla:.4,sat:-.08,vig:.4},mag:{exp:.15,con:.15,hl:-.45,sh:.35,wh:.2,bl:-.1,tex:.3,cla:.2,vib:.25}};
+const RKEY = 'visor360-raw-v1'; let rawV = {}; try { rawV = JSON.parse(localStorage.getItem(RKEY) || '{}'); } catch (e) {}
+const rawActive = () => rawU.r_on.value > .5 && RAW_KEYS.some(k => Math.abs(rawU['r_' + k].value) > 1e-4);
+const fmtR = (k, v) => k === 'exp' ? (v > 0 ? '+' : '') + v.toFixed(2) : (v > 0 ? '+' : '') + Math.round(v * 100);
+for (const [g, ks] of Object.entries(RAW_GRP)) $(g).innerHTML = ks.map(k => { const d = RAW_DEF[k]; return `<label for="r_${k}">${d[0]}<output id="o_${k}">0</output><input type="range" id="r_${k}" min="${d[1]}" max="${d[2]}" step="${d[3]}" value="0"></label>`; }).join('');
+function rawSet(v, save = true){ RAW_KEYS.forEach(k => { const x = +(v[k] || 0); rawU['r_' + k].value = x; $('r_' + k).value = x; $('o_' + k).textContent = fmtR(k, x); }); rawV = {...v}; if (save) try { localStorage.setItem(RKEY, JSON.stringify(rawV)); } catch (e) {} }
+rawSet(rawV, false);
+$('raw').addEventListener('input', e => { const t = e.target; if (t.id && t.id.startsWith('r_')) { const k = t.id.slice(2); rawV[k] = +t.value; rawU['r_' + k].value = +t.value; $('o_' + k).textContent = fmtR(k, +t.value); $('rawPre').value = ''; try { localStorage.setItem(RKEY, JSON.stringify(rawV)); } catch (err) {} } });
+$('raw').addEventListener('dblclick', e => { const t = e.target; if (t.id && t.id.startsWith('r_')) { t.value = 0; t.dispatchEvent(new Event('input', {bubbles: true})); } });
+$('raw').addEventListener('keydown', e => e.stopPropagation());
+$('rawPre').onchange = e => rawSet(RAW_PRE[e.target.value] || {});
+$('rawReset').onclick = () => { $('rawPre').value = ''; rawSet({}); };
+const abB = $('rawAB'), abOn = on => { rawU.r_on.value = on ? 0 : 1; abB.classList.toggle('on', on); };
+abB.addEventListener('pointerdown', () => abOn(true)); ['pointerup','pointerleave','pointercancel'].forEach(ev => abB.addEventListener(ev, () => abOn(false)));
+const RP = 'maqueta-raw-pos';
+$('rawMin').onclick = () => { const m = $('raw').classList.toggle('min'); $('rawMin').textContent = m ? '+' : '–'; $('rawMin').setAttribute('aria-expanded', !m); try { localStorage.setItem(RP + '-min', m ? '1' : '0'); } catch (e) {} };
+try { if (localStorage.getItem(RP + '-min') === '1') $('rawMin').onclick(); const p = JSON.parse(localStorage.getItem(RP) || 'null'); if (p) { $('raw').style.left = Math.min(p.x, innerWidth - 80) + 'px'; $('raw').style.top = Math.min(p.y, innerHeight - 50) + 'px'; $('raw').style.right = 'auto'; } } catch (e) {}
+(() => { const h = $('rawH'), el = $('raw'); let d = null;
+  h.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; const r = el.getBoundingClientRect(); d = {dx: e.clientX - r.left, dy: e.clientY - r.top}; h.setPointerCapture(e.pointerId); });
+  h.addEventListener('pointermove', e => { if (!d) return; el.style.left = Math.max(0, Math.min(innerWidth - 80, e.clientX - d.dx)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 44, e.clientY - d.dy)) + 'px'; el.style.right = 'auto'; });
+  h.addEventListener('pointerup', () => { if (!d) return; d = null; const r = el.getBoundingClientRect(); try { localStorage.setItem(RP, JSON.stringify({x: r.left, y: r.top})); } catch (e) {} }); })();
 // ---- Cuadro a cuadro
 const clock = new THREE.Clock(); let n = 0;
 renderer.setAnimationLoop(() => {
@@ -501,7 +589,7 @@ renderer.setAnimationLoop(() => {
   // fundido suave del render 360 (0.8 s)
   const pe = $('pano'); fade += ((panoOn ? 1 : 0) - fade) * Math.min(1, dt * 5); if (Math.abs(fade - (panoOn ? 1 : 0)) < 0.01) fade = panoOn ? 1 : 0;
   pe.style.opacity = fade.toFixed(3); if (!panoOn && fade === 0) pe.style.display = 'none';
-  if (fade > 0) { pCam.rotation.set(pPitch, pYaw, 0, 'YXZ'); pr.render(pScene, pCam); }
+  if (fade > 0) { pCam.rotation.set(pPitch, pYaw, 0, 'YXZ'); rawU.res.value.set(pr.domElement.width, pr.domElement.height); pr.render(pScene, pCam); }
   markers.visible = mode === 'walk' && !renderer.xr.isPresenting;
   if (mode === 'walk') {
     walkHybrid(dt);
@@ -531,7 +619,14 @@ renderer.setAnimationLoop(() => {
   if ($('hOn').checked) hPlane.position.y = floorY + +$('hY').value;
   stepScan(dt);
   if (cadOn && !scan) cadClips();
-  if (fade < 1) renderer.render(scene, camera);
+  if (fade < 1) {
+    if (false) {          // el filtro Camera Raw ya no se aplica al 3D GS (solo a los panoramas 360)
+      const w = renderer.domElement.width, h = renderer.domElement.height;
+      if (!postRT || postRT.width !== w || postRT.height !== h) { postRT?.dispose(); postRT = new THREE.WebGLRenderTarget(w, h, {generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter}); postMat.uniforms.map.value = postRT.texture; }
+      renderer.setRenderTarget(postRT); renderer.render(scene, camera); renderer.setRenderTarget(null);
+      rawU.res.value.set(w, h); renderer.render(postScene, postCam);
+    } else renderer.render(scene, camera);
+  }
 });
 </script>
 </body>
